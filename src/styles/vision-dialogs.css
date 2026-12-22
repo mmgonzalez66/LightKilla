@@ -1,0 +1,104 @@
+/* Vision: diálogos, galería de temas y novedades. Los materiales (--plate, --raised, --well,
+   --line...) se definen en vision.css. Solo tokens + color-mix(). */
+
+[data-ui="vision"] {
+  /* Tarjeta dentro de una placa: un punto más clara (o más gris, en los temas claros). */
+  --card: color-mix(in srgb, var(--text) 4%, var(--surface));
+}
+
+/* Contenedores: la misma placa que la barra y el panel, con el filete más marcado. */
+[data-ui="vision"] :is(.dlg, .modal) {
+  border: 1px solid var(--line-2); border-radius: var(--r-plate);
+  background: var(--plate); box-shadow: var(--rim), var(--shadow-lg);
+}
+[data-ui="vision"] .dlg-head,
+[data-ui="vision"] .modal header { border-bottom-color: var(--line); }
+[data-ui="vision"] .dlg-foot,
+[data-ui="vision"] .modal footer { border-top-color: var(--line); background: var(--well); }
+[data-ui="vision"] .dlg-head h2 { font-weight: 650; color: var(--text); }
+[data-ui="vision"] .dlg-close { border-radius: 9px; }
+
+/* Etiquetas pequeñas y contadores */
+[data-ui="vision"] .dlg-section-head h3 { font-size: var(--fs-sm); font-weight: 600; letter-spacing: .07em; }
+[data-ui="vision"] .dlg-count { border-radius: var(--r-in); padding: 2px 8px; background: var(--card); }
+[data-ui="vision"] .dlg-foot kbd, [data-ui="vision"] .dlg-hint kbd, [data-ui="vision"] .keys kbd { border-radius: 5px; }
+
+/* Tarjetas */
+[data-ui="vision"] :is(.dlg-card, .mem-item, .cf-group) {
+  border-radius: 12px; border-color: var(--line); background: var(--card); box-shadow: none;
+}
+[data-ui="vision"] .mem-item:hover { border-color: var(--line-2); }
+[data-ui="vision"] .mem-icon { width: 36px; height: 36px; border-radius: 9px; }
+[data-ui="vision"] .mem-state, [data-ui="vision"] .mem-chip, [data-ui="vision"] .ob-badge,
+[data-ui="vision"] .tp-badge, [data-ui="vision"] .wn-chip, [data-ui="vision"] .wn-label {
+  border-radius: 6px; min-height: 22px; display: inline-flex; align-items: center;
+}
+[data-ui="vision"] .mem-forget { border-radius: 9px; }
+[data-ui="vision"] .mem-empty { border-radius: 12px; border-color: var(--line-2); }
+[data-ui="vision"] .dlg-error { border-radius: var(--r-ctl); }
+[data-ui="vision"] .cf-group pre { border-radius: var(--r-in); }
+[data-ui="vision"] button.opt { border-radius: 12px; }
+[data-ui="vision"] .upd-instructions { border-radius: var(--r-ctl); }
+[data-ui="vision"] .nohypr-icon { border-radius: 16px; }
+[data-ui="vision"] .cfm-ring span { background: var(--plate); }
+[data-ui="vision"] .modal pre { background: var(--well); }
+
+/* Ajustes: apartados de texto sobre un pozo; el activo se apoya en la pieza elevada que se
+   desliza (sin barra lateral de color). */
+[data-ui="vision"] .settings-nav { gap: 2px; padding: 12px 10px; background: var(--well); border-right-color: var(--line); }
+[data-ui="vision"] .settings-tab { padding: 9px 12px; border-radius: 9px; color: var(--text-2); font-weight: 500; }
+[data-ui="vision"] .settings-tab:hover:not(:disabled):not([aria-selected="true"]) { background: var(--hover); color: var(--text); border-color: transparent; }
+[data-ui="vision"] .settings-tab[aria-selected="true"] {
+  background: transparent; color: var(--text); font-weight: 600; border-color: transparent; box-shadow: none;
+}
+[data-ui="vision"] .settings-ind {
+  border-radius: 9px; background: var(--raised); box-shadow: var(--rim), 0 0 0 1px var(--line-2), var(--shadow-sm);
+}
+[data-ui="vision"] .settings-ind::before { display: none; }
+[data-ui="vision"] .settings-panel-head h3 { font-weight: 650; }
+
+@media (max-width: 620px) {
+  [data-ui="vision"] .settings-nav { border-bottom-color: var(--line); }
+}
+
+/* Onboarding y avisos a toda ventana */
+[data-ui="vision"] .ob-body h2, [data-ui="vision"] .cfm-body h2, [data-ui="vision"] .nohypr-card h2 { font-weight: 650; }
+
+/* Botones destacados de la barra superior */
+[data-ui="vision"] button.auto-btn { height: 34px; border-radius: var(--r-ctl); background: transparent; border-color: var(--line-2); }
+[data-ui="vision"] button.auto-btn:hover:not(:disabled) { background: var(--hover); }
+[data-ui="vision"] button.auto-btn.on { border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: var(--accent-soft); }
+[data-ui="vision"] button.auto-btn .auto-state { border-radius: 6px; background: var(--raised); }
+[data-ui="vision"] button.auto-btn.on .auto-state { background: var(--accent); }
+
+/* Galería de temas */
+[data-ui="vision"] .tp-chip { border-radius: 8px; padding: 5px 12px; border-color: var(--line-2); background: transparent; }
+[data-ui="vision"] .tp-chip:hover { background: var(--hover); }
+[data-ui="vision"] .tp-chip.active { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 70%, transparent); font-weight: 600; }
+[data-ui="vision"] .tp-card { border-radius: 14px; border-color: var(--line); background: var(--card); }
+[data-ui="vision"] .tp-card:hover { transform: translateY(-2px); border-color: var(--line-2); box-shadow: var(--shadow-md); }
+[data-ui="vision"] .tp-card.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), 0 14px 30px -16px color-mix(in srgb, var(--accent) 70%, transparent);
+}
+[data-ui="vision"] .tp-preview { background: var(--well); padding: 8px; }
+[data-ui="vision"] .tp-name { font-weight: 600; }
+
+/* Menú rápido */
+[data-ui="vision"] .tq {
+  border-radius: 14px; border-color: var(--line-2);
+  background: var(--raised); box-shadow: var(--rim), var(--shadow-lg);
+}
+[data-ui="vision"] .tq-cat { font-size: var(--fs-sm); font-weight: 600; letter-spacing: .07em; }
+[data-ui="vision"] .tq-item { border-radius: 8px; }
+[data-ui="vision"] .tq-item[aria-checked="true"] { background: color-mix(in srgb, var(--accent) 16%, transparent); font-weight: 600; }
+[data-ui="vision"] .tq-more { border-top-color: var(--line); border-radius: 0 0 8px 8px; }
+
+/* Novedades */
+[data-ui="vision"] .wn-entry + .wn-entry { border-top-color: var(--line); }
+[data-ui="vision"] .wn-version { font-weight: 650; }
+[data-ui="vision"] .wn-section code { border-radius: 5px; }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-ui="vision"] .tp-card:hover { transform: none; }
+}

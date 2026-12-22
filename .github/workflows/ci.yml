@@ -1,0 +1,83 @@
+# Comprueba cada cambio en Windows. También lo usa release.yml: no se publica nada que no pase por aquí.
+name: Comprobar
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# Con qué se crea lo que se publica: siempre lo mismo, hasta que se cambie aquí. La de Rust no va en un
+# rust-toolchain.toml porque cada PC tendría que descargarla aparte, aunque ya la tuviera como `stable`.
+env:
+  PNPM: pnpm@10.34.10
+  RUSTUP_TOOLCHAIN: 1.100.1
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  pruebas:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy,rustfmt --no-self-update
+      - run: node scripts/check-version.mjs
+      - name: Los estilos y los fondos son los de Display00
+        run: |
+          # Se compara byte a byte: Git no puede cambiar los finales de línea.
+          git clone --quiet --no-checkout --config core.autocrlf=false \
+            https://github.com/mmgonzalez66/Display00 "$RUNNER_TEMP/display00"
+          git -C "$RUNNER_TEMP/display00" checkout --quiet 978a6484e576e0e753caa83a8ffece33e07c2462
+          node scripts/check-display00.mjs "$RUNNER_TEMP/display00"
+      - run: cargo fmt --all --check
+      - run: npx -y "$PNPM" install --frozen-lockfile
+      - run: npx -y "$PNPM" build
+      - run: npx -y "$PNPM" test:ui
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
+
+  instalador:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+      - run: npx -y "$PNPM" install --frozen-lockfile
+      - name: Crear el instalador
+        run: |
+          npx -y "$PNPM" release
+          mv target/release/bundle/nsis "$RUNNER_TEMP/instalador"
+      - name: Crear otro con la versión siguiente, solo para probar que se actualiza
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          next="${version%.*}.$((${version##*.} + 1))"
+          sed -i "0,/\"$version\"/s//\"$next\"/" Cargo.toml package.json src-tauri/tauri.conf.json
+          sed -i "0,/\[$version\]/s//[$next]/" CHANGELOG.md
+          cargo update --workspace
+          npx -y "$PNPM" release
+          mv target/release/bundle/nsis "$RUNNER_TEMP/siguiente"
+      - name: Instalar, actualizar y desinstalar
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prueba-instalador.ps1 \
+            -Instalador "$RUNNER_TEMP"/instalador/*.exe -Nuevo "$RUNNER_TEMP"/siguiente/*.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: instalador
+          path: ${{ runner.temp }}/instalador
+          if-no-files-found: error
+          retention-days: 5

@@ -1,0 +1,221 @@
+/* ===========================================================================
+   LightKilla · lo que Display00 no tiene: el color de cada luz en su tarjeta, el nombre de
+   cada aparato, las muestras de color y los deslizadores. Se carga el último; lo demás son
+   los CSS de Display00, idénticos (scripts/check-display00.mjs lo comprueba).
+   Solo tokens del tema. Los colores de las luces son datos: los pone LightCanvas en --led*.
+   Sin animaciones continuas: en reposo la app no gasta nada.
+   =========================================================================== */
+
+/* --------------------------------------------------------------- Lienzo */
+/* Las tarjetas no se arrastran: se eligen. */
+.monitor, .monitor:active { cursor: pointer; }
+.monitor { touch-action: manipulation; }
+
+/* Nombre del aparato encima de sus luces. Con su propia placa: detrás pasan la rejilla, los
+   decorados del tema y los cuadros de Anime. Alto total, LABEL_H de lights.ts. */
+.led-group { position: absolute; left: 0; top: 0; height: 26px; display: flex; pointer-events: none; }
+.led-group > span {
+  align-self: flex-start; max-width: 100%; height: 20px; padding: 0 8px; box-sizing: border-box;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--fs-sm); font-weight: 500; line-height: 18px; color: var(--text-2);
+  background: var(--plate, var(--surface)); border: 1px solid var(--line, var(--border)); border-radius: var(--r-xs);
+}
+.canvas.animate .led-group { transition: transform var(--t-slow) var(--ease-out); }
+
+/* Tarjeta pequeña: el nombre usa todo el cristal. */
+.monitor.compact .monitor-screen { padding-inline: 5px; }
+[data-ui="anime"] .monitor.compact .monitor-screen { --pad-x: 5px; }
+.monitor.compact .monitor-name { font-size: var(--fs-md); }
+
+/* Símbolo del componente, del color del texto. Encima del nombre donde cabe sin tocar la fila del
+   conector ni la del brillo; en las tarjetas intermedias, a la derecha del conector, que siempre
+   deja ese sitio libre (App.css). Las medidas son las del cristal, como en App.css. */
+.monitor-icon { position: absolute; top: 5px; right: 8px; display: flex; pointer-events: none; }
+.monitor.disabled .monitor-icon { color: var(--text-2); }
+.monitor-icon svg { width: 18px; height: 18px; }
+@container (min-width: 120px) and (min-height: 100px) {
+  .monitor-icon { position: static; }
+  .monitor-icon svg { width: 24px; height: 24px; stroke-width: 1.75; }
+}
+@container (max-width: 119.9px) or (max-height: 79.9px) { .monitor-icon { position: static; } }
+/* Más pequeño y un poco más arriba: el efecto acaba antes de la franja de color. */
+@container (max-height: 65.9px) {
+  .monitor-icon { margin: -4px 0 -2px; }
+  .monitor-icon svg { width: 16px; height: 16px; }
+}
+@container (max-height: 35.9px) { .monitor-icon { display: none; } }
+/* En Anime los textos van abajo: siempre arriba a la derecha, con la placa del conector. */
+[data-ui="anime"] .monitor .monitor-icon {
+  position: absolute; top: 5px; right: 6px; margin: 0; padding: 2px 5px; border-radius: var(--r-xs); color: var(--text);
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+}
+[data-ui="anime"] .monitor-icon svg { width: 18px; height: 18px; stroke-width: 2; }
+[data-ui="anime"] .monitor.compact .monitor-icon { top: 3px; right: 3px; padding: 1px 3px; }
+[data-ui="anime"] .monitor.compact .monitor-icon svg { width: 16px; height: 16px; }
+
+/* Luz encendida: resplandor de su color, atenuado con su brillo. El texto no se toca. */
+.monitor.lit {
+  --glow: calc(28% + var(--led-level) * 50%);
+  --led-glow:
+    -9px 6px 30px -8px color-mix(in srgb, var(--led) var(--glow), transparent),
+    9px 6px 30px -8px color-mix(in srgb, var(--led-2) var(--glow), transparent);
+  box-shadow: var(--led-glow), var(--tile-shadow), inset 0 1px 0 var(--monitor-gloss);
+}
+.monitor.lit.selected {
+  box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px var(--accent-ring), var(--led-glow), var(--tile-shadow);
+}
+.monitor.lit.selected:focus-visible { box-shadow: 0 0 0 2px var(--accent), var(--led-glow), var(--tile-shadow); }
+/* Y una franja de su color al pie del cristal, por debajo de los textos. */
+.monitor.lit .monitor-screen::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--led-band);
+}
+
+/* En Anime, la franja y un velo entre el dibujo y el texto: estas tarjetas son más bajas que las
+   de Display00 y el nombre quedaría por encima del velo del dibujo. */
+[data-ui="anime"] .monitor.lit .monitor-screen::after {
+  top: 0; height: auto; z-index: -1;
+  background:
+    var(--led-band) bottom / 100% 4px no-repeat,
+    linear-gradient(transparent 22%, color-mix(in srgb, var(--surface) 86%, transparent) 46%);
+}
+[data-ui="anime"] .monitor.lit { box-shadow: var(--led-glow), var(--lift); }
+[data-ui="anime"] .monitor.lit.selected,
+[data-ui="anime"] .monitor.lit.selected:focus-visible { box-shadow: 0 0 0 2px var(--accent), var(--led-glow), var(--lift); }
+
+/* Vision: sin franja; la elegida se enciende entera con su color en lugar del acento. Se
+   redefinen en la tarjeta las variables con las que vision.css la pinta. El final del degradado
+   y el reflejo se alejan del color del texto, así que solo pueden darle más contraste. */
+[data-ui="vision"] .monitor.lit { box-shadow: var(--led-glow), var(--tile-shadow); }
+[data-ui="vision"] .monitor.lit .monitor-screen::after { content: none; }
+[data-ui="vision"] .monitor.lit.selected {
+  --led-far: rgb(from var(--led-fg) calc(255 - r) calc(255 - g) calc(255 - b));
+  --accent: var(--led);
+  --accent-2: color-mix(in srgb, var(--led) 84%, var(--led-far));
+  --accent-fg: var(--led-fg);
+  --glint: color-mix(in srgb, var(--led-far) 34%, transparent);
+  --light: linear-gradient(115deg, color-mix(in srgb, var(--led) 60%, var(--led-far)), var(--led) 48%, color-mix(in srgb, var(--led-2) 78%, var(--led-far)));
+  box-shadow: var(--led-glow), 0 18px 38px -14px color-mix(in srgb, var(--led) var(--glow), transparent), var(--tile-shadow);
+}
+/* Un efecto sin color: el arcoíris, de tonos claros en los que se lee el texto. */
+[data-ui="vision"] .monitor.lit.selected .monitor-screen { background: var(--led-band); }
+
+/* ------------------------------------------------------------- Esperas */
+/* El indicador delante del texto, a la altura de la primera línea. */
+.busy-text { display: flex; align-items: baseline; gap: 10px; }
+.busy-text .spinner { flex: none; }
+/* Botones ocupados. Conservan el foco, así que no llevan `disabled`: el mismo aspecto (App.css). Los
+   de icono no se atenúan: su nombre (data-tip) no se leería, y ya llevan el indicador. */
+button[aria-disabled="true"] { cursor: not-allowed; }
+button[aria-disabled="true"]:not(.icon) { opacity: .45; }
+button[aria-busy="true"] { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+
+/* ------------------------------------------------------- Panel lateral */
+/* Su texto para lectores de pantalla (.sr-only) se coloca respecto a él. Respecto a la página, la
+   alargaba y en la ventana más pequeña salían dos barras de desplazamiento. */
+.panel { position: relative; }
+.panel-section > button, .panel-note > button { align-self: flex-start; }
+.panel-note { display: flex; flex-direction: column; gap: 8px; }
+.name-input { width: 100%; }
+/* La página de la RAM no lleva interruptor encima: su texto es lo primero. */
+.panel-body > .panel-section:only-child { padding-top: 0; }
+[data-ui="anime"] .panel .panel-note { margin: 4px 22px 0; }
+[data-ui="anime"] .panel .panel-note:last-child { margin-bottom: 12px; }
+[data-ui="anime"] .panel-section > button { margin-top: 4px; }
+[data-ui="anime"] .panel-section > .field > input[type="text"] { flex: 0 1 65%; min-width: 0; }
+
+/* Muestras de color */
+[data-ui="anime"] .panel-section > .color-field { flex-direction: column; align-items: stretch; }
+.swatches { display: flex; justify-content: space-between; gap: 6px; }
+[data-ui] .swatches .swatch {
+  flex: none; width: 28px; height: 28px; padding: 0; border-radius: 50%;
+  background: var(--led); border: 1px solid color-mix(in srgb, var(--text) 50%, transparent); box-shadow: none;
+}
+[data-ui] .swatches .swatch:hover:not(:disabled) { background: var(--led); border-color: var(--text-2); }
+/* La elegida, con un anillo separado del color para que se vea junto a cualquiera. */
+[data-ui] .swatches .swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
+[data-ui] .swatches .swatch:focus-visible { outline-offset: 5px; }
+.other-color {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 2px;
+  font-size: var(--fs-md); color: var(--text-2); cursor: pointer;
+}
+.other-color.active { color: var(--text); font-weight: 600; }
+[data-ui] .other-color input[type="color"] {
+  flex: none; width: 52px; height: 28px; padding: 3px; cursor: pointer; border-radius: var(--r-sm);
+}
+[data-ui] .other-color input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+[data-ui] .other-color input[type="color"]::-webkit-color-swatch { border: 0; border-radius: calc(var(--r-sm) - 3px); }
+[data-ui] .other-color.active input[type="color"] { border-color: var(--text); }
+
+/* Deslizadores */
+.slider { display: flex; align-items: center; gap: 12px; }
+.slider output {
+  flex: none; min-width: 44px; text-align: right; font-size: var(--fs-md); font-weight: 500;
+  color: var(--text); font-variant-numeric: tabular-nums;
+}
+[data-ui] .slider input[type="range"] {
+  -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; height: 24px; margin: 0; padding: 0;
+  background: none; border: 0; box-shadow: none; border-radius: var(--r-full); cursor: pointer;
+}
+[data-ui] .slider input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px; border-radius: var(--r-full);
+  background: linear-gradient(var(--accent) 0 0) 0 / var(--fill) 100% no-repeat, var(--track);
+}
+[data-ui] .slider input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 50%;
+  background: var(--accent); border: 4px solid var(--surface); box-shadow: 0 0 0 1px var(--accent);
+}
+[data-ui="anime"] .panel-section > .field > .slider { flex: 0 1 65%; min-width: 0; }
+
+/* ------------------------------------------- Barra de cambios y avisos */
+/* Mientras se aplica solo lleva el texto. Si no estaba ya a la vista espera un momento: casi
+   todos los cambios acaban antes y sería un destello. */
+.action-bar.busy { padding-block: 13px; padding-right: 16px; animation-delay: .15s; animation-fill-mode: backwards; }
+.action-bar.busy > span { margin-right: 0; }
+.action-bar.busy > span::before { content: none; }
+.action-bar .spinner { flex: none; box-sizing: border-box; color: var(--text-2); }
+/* Sin luces no hay panel al lado: los avisos van en el centro de la ventana. */
+.content:not(:has(.panel)) ~ .toasts { left: 50%; }
+
+/* ------------------------------------------------------------- Ajustes */
+[data-ui] .dlg-card .panel-section { padding: 0; }
+.mem-item > button { flex: none; }
+/* Aquí los valores son frases: que no se partan por la mitad de una palabra. */
+.about-words dd { word-break: normal; overflow-wrap: anywhere; }
+
+/* ------------------------------------------- Actualizaciones y novedades */
+/* Los textos sobre su propio tinte no llegaban a 4,5:1 en varios temas, Claro el primero. El acento
+   se acerca al color del texto, y el error va sobre liso, como los avisos de Vision. */
+.update-pill, .wn-chip, .wn-new { color: color-mix(in srgb, var(--accent) 70%, var(--text)); }
+.dlg-error { background: var(--surface); }
+
+/* ------------------------------------------------ Ventanas muy estrechas */
+/* Con el panel debajo del lienzo, que los avisos tampoco tapen lo último (App.css solo deja sitio
+   para la barra). Las medidas son las que ya usa para el foco. */
+@media (max-width: 760px) {
+  .app.has-alert .panel { padding-bottom: 120px; }
+  .app.has-bar.has-alert .panel { padding-bottom: 180px; }
+}
+/* Con la píldora, las pestañas se quedarían sin sitio: va en su propia fila, debajo de la barra. */
+@media (max-width: 600px) {
+  .topbar { position: relative; }
+  .topbar:has(.update-pill) { margin-bottom: 46px; }
+  .update-pill { position: absolute; top: calc(100% + 8px); right: 8px; max-width: none; }
+}
+/* Solo con mucho zoom (la ventana no baja de 640 px): las pestañas no caben junto a los
+   botones, y las luces se eligen en el lienzo. */
+@media (max-width: 480px) {
+  .topbar .monitor-tabs { display: none; }
+  .topbar .actions { margin-left: auto; }
+  /* El texto de la barra, en dos líneas como mucho: los avisos van justo encima. */
+  [data-ui] .action-bar { width: max-content; gap: 8px; }
+  [data-ui] .action-bar > span { margin-right: 0; font-size: var(--fs-sm); line-height: 1.3; }
+  [data-ui] .action-bar button { padding-inline: 10px; }
+  [data-ui="anime"] .action-bar { gap: 6px; padding-inline: 12px 8px; }
+  [data-ui="anime"] .action-bar button { padding-inline: 8px; }
+  /* 24 px a cada lado: los de .dlg-backdrop. */
+  .dlg { max-width: calc(100vw - 48px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas.animate .led-group { transition: none; }
+}

@@ -1,0 +1,679 @@
+{
+  "lights": [
+    {
+      "id": "msi:7E2700000000/jrgb1",
+      "deviceId": "msi:7E2700000000",
+      "kind": "board",
+      "device": "MSI PRO B650M-P",
+      "port": "JRGB1",
+      "name": "JRGB1",
+      "hidden": false,
+      "remembered": false,
+      "unsaved": false,
+      "effects": [
+        {
+          "id": "static",
+          "name": "Fijo",
+          "color": true,
+          "brightness": true,
+          "speed": false
+        },
+        {
+          "id": "breathing",
+          "name": "Respiración",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "flashing",
+          "name": "Parpadeo",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "double-flashing",
+          "name": "Parpadeo doble",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "lightning",
+          "name": "Relámpago",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "factory",
+          "name": "Efecto de fábrica",
+          "color": false,
+          "brightness": false,
+          "speed": false
+        }
+      ],
+      "brightnessStep": 10,
+      "speedStep": 50,
+      "maxLength": 0,
+      "look": {
+        "effect": "breathing",
+        "color": "#ff6000",
+        "brightness": 80,
+        "speed": 50,
+        "length": 0
+      },
+      "lastOn": {
+        "effect": "breathing",
+        "color": "#ff6000",
+        "brightness": 80,
+        "speed": 50,
+        "length": 0
+      }
+    },
+    {
+      "id": "msi:7E2700000000/jrgb2",
+      "deviceId": "msi:7E2700000000",
+      "kind": "board",
+      "device": "MSI PRO B650M-P",
+      "port": "JRGB2",
+      "name": "JRGB2",
+      "hidden": true,
+      "remembered": false,
+      "unsaved": false,
+      "effects": [
+        {
+          "id": "static",
+          "name": "Fijo",
+          "color": true,
+          "brightness": true,
+          "speed": false
+        },
+        {
+          "id": "breathing",
+          "name": "Respiración",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "flashing",
+          "name": "Parpadeo",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "double-flashing",
+          "name": "Parpadeo doble",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "lightning",
+          "name": "Relámpago",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "factory",
+          "name": "Efecto de fábrica",
+          "color": false,
+          "brightness": false,
+          "speed": false
+        }
+      ],
+      "brightnessStep": 10,
+      "speedStep": 50,
+      "maxLength": 0,
+      "look": {
+        "effect": "off",
+        "color": "#ffffff",
+        "brightness": 80,
+        "speed": 0,
+        "length": 0
+      },
+      "lastOn": {
+        "effect": "static",
+        "color": "#ffffff",
+        "brightness": 100,
+        "speed": 0,
+        "length": 0
+      }
+    },
+    {
+      "id": "msi:7E2700000000/jargb1",
+      "deviceId": "msi:7E2700000000",
+      "kind": "board",
+      "device": "MSI PRO B650M-P",
+      "port": "JARGB 1",
+      "name": "Ventiladores",
+      "hidden": false,
+      "remembered": false,
+      "unsaved": false,
+      "effects": [
+        {
+          "id": "static",
+          "name": "Fijo",
+          "color": true,
+          "brightness": true,
+          "speed": false
+        },
+        {
+          "id": "breathing",
+          "name": "Respiración",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "flashing",
+          "name": "Parpadeo",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "double-flashing",
+          "name": "Parpadeo doble",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "lightning",
+          "name": "Relámpago",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "factory",
+          "name": "Efecto de fábrica",
+          "color": false,
+          "brightness": false,
+          "speed": false
+        },
+        {
+          "id": "meteor",
+          "name": "Meteoro",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "color-ring",
+          "name": "Anillo de color",
+          "color": false,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "planetary",
+          "name": "Planetario",
+          "color": false,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "double-meteor",
+          "name": "Meteoro doble",
+          "color": false,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "energy",
+          "name": "Energía",
+          "color": false,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "blink",
+          "name": "Destello",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "clock",
+          "name": "Reloj",
+          "color": false,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "color-pulse",
+          "name": "Pulso de color",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "color-shift",
+          "name": "Cambio de color",
+          "color": false,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "color-wave",
+          "name": "Onda de color",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "marquee",
+          "name": "Marquesina",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "rainbow-wave",
+          "name": "Onda arcoíris",
+          "color": false,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "visor",
+          "name": "Visera",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "stack",
+          "name": "Apilado",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "fire",
+          "name": "Fuego",
+          "color": false,
+          "brightness": true,
+          "speed": true
+        }
+      ],
+      "brightnessStep": 10,
+      "speedStep": 50,
+      "maxLength": 200,
+      "look": {
+        "effect": "rainbow-wave",
+        "color": "#ff0000",
+        "brightness": 100,
+        "speed": 100,
+        "length": 60
+      },
+      "lastOn": {
+        "effect": "rainbow-wave",
+        "color": "#ff0000",
+        "brightness": 100,
+        "speed": 100,
+        "length": 60
+      }
+    },
+    {
+      "id": "msi:7E2700000000/jargb2",
+      "deviceId": "msi:7E2700000000",
+      "kind": "board",
+      "device": "MSI PRO B650M-P",
+      "port": "JARGB 2",
+      "name": "JARGB 2",
+      "hidden": false,
+      "remembered": false,
+      "unsaved": false,
+      "effects": [
+        {
+          "id": "static",
+          "name": "Fijo",
+          "color": true,
+          "brightness": true,
+          "speed": false
+        },
+        {
+          "id": "breathing",
+          "name": "Respiración",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "flashing",
+          "name": "Parpadeo",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "double-flashing",
+          "name": "Parpadeo doble",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "lightning",
+          "name": "Relámpago",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "factory",
+          "name": "Efecto de fábrica",
+          "color": false,
+          "brightness": false,
+          "speed": false
+        },
+        {
+          "id": "meteor",
+          "name": "Meteoro",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "color-ring",
+          "name": "Anillo de color",
+          "color": false,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "planetary",
+          "name": "Planetario",
+          "color": false,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "double-meteor",
+          "name": "Meteoro doble",
+          "color": false,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "energy",
+          "name": "Energía",
+          "color": false,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "blink",
+          "name": "Destello",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "clock",
+          "name": "Reloj",
+          "color": false,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "color-pulse",
+          "name": "Pulso de color",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "color-shift",
+          "name": "Cambio de color",
+          "color": false,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "color-wave",
+          "name": "Onda de color",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "marquee",
+          "name": "Marquesina",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "rainbow-wave",
+          "name": "Onda arcoíris",
+          "color": false,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "visor",
+          "name": "Visera",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "stack",
+          "name": "Apilado",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "fire",
+          "name": "Fuego",
+          "color": false,
+          "brightness": true,
+          "speed": true
+        }
+      ],
+      "brightnessStep": 10,
+      "speedStep": 50,
+      "maxLength": 200,
+      "look": {
+        "effect": "off",
+        "color": "#ffffff",
+        "brightness": 80,
+        "speed": 0,
+        "length": 120
+      },
+      "lastOn": {
+        "effect": "breathing",
+        "color": "#00ff00",
+        "brightness": 100,
+        "speed": 50,
+        "length": 120
+      }
+    },
+    {
+      "id": "ram/71",
+      "deviceId": "ram",
+      "kind": "ram",
+      "device": "Memoria RAM",
+      "port": "Módulo 0x71",
+      "name": "RAM 1",
+      "hidden": false,
+      "remembered": true,
+      "unsaved": false,
+      "effects": [
+        {
+          "id": "static",
+          "name": "Fijo",
+          "color": true,
+          "brightness": true,
+          "speed": false
+        },
+        {
+          "id": "breathing",
+          "name": "Respiración",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "flashing",
+          "name": "Parpadeo",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "spectrum",
+          "name": "Ciclo de color",
+          "color": false,
+          "brightness": false,
+          "speed": true
+        },
+        {
+          "id": "rainbow",
+          "name": "Arcoíris",
+          "color": false,
+          "brightness": false,
+          "speed": true
+        },
+        {
+          "id": "chase-fade",
+          "name": "Persecución suave",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "chase",
+          "name": "Persecución",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "flicker",
+          "name": "Titileo",
+          "color": false,
+          "brightness": false,
+          "speed": true
+        }
+      ],
+      "brightnessStep": 10,
+      "speedStep": 25,
+      "maxLength": 0,
+      "look": {
+        "effect": "static",
+        "color": "#0000ff",
+        "brightness": 50,
+        "speed": 50,
+        "length": 0
+      },
+      "lastOn": {
+        "effect": "static",
+        "color": "#0000ff",
+        "brightness": 50,
+        "speed": 50,
+        "length": 0
+      }
+    },
+    {
+      "id": "ram/73",
+      "deviceId": "ram",
+      "kind": "ram",
+      "device": "Memoria RAM",
+      "port": "Módulo 0x73",
+      "name": "RAM 2",
+      "hidden": false,
+      "remembered": true,
+      "unsaved": false,
+      "effects": [
+        {
+          "id": "static",
+          "name": "Fijo",
+          "color": true,
+          "brightness": true,
+          "speed": false
+        },
+        {
+          "id": "breathing",
+          "name": "Respiración",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "flashing",
+          "name": "Parpadeo",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "spectrum",
+          "name": "Ciclo de color",
+          "color": false,
+          "brightness": false,
+          "speed": true
+        },
+        {
+          "id": "rainbow",
+          "name": "Arcoíris",
+          "color": false,
+          "brightness": false,
+          "speed": true
+        },
+        {
+          "id": "chase-fade",
+          "name": "Persecución suave",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "chase",
+          "name": "Persecución",
+          "color": true,
+          "brightness": true,
+          "speed": true
+        },
+        {
+          "id": "flicker",
+          "name": "Titileo",
+          "color": false,
+          "brightness": false,
+          "speed": true
+        }
+      ],
+      "brightnessStep": 10,
+      "speedStep": 25,
+      "maxLength": 0,
+      "look": {
+        "effect": "off",
+        "color": "#0000ff",
+        "brightness": 100,
+        "speed": 50,
+        "length": 0
+      },
+      "lastOn": {
+        "effect": "static",
+        "color": "#ffffff",
+        "brightness": 100,
+        "speed": 50,
+        "length": 0
+      }
+    }
+  ],
+  "ram": "ready",
+  "ramReading": false,
+  "unreachable": [],
+  "searchFailed": false,
+  "notices": []
+}

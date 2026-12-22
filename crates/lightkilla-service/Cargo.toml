@@ -1,0 +1,42 @@
+[package]
+name = "lightkilla-service"
+description = "Los servicios de Windows de LightKilla"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "lightkilla-servicio"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-winres = "0.3"
+
+[dependencies]
+lightkilla-core = { path = "../lightkilla-core" }
+lightkilla-ram = { path = "../lightkilla-ram" }
+minisign-verify = "0.3"
+serde_json.workspace = true
+sha2 = "0.11"
+# El Programador de tareas solo se maneja por COM, que `windows-sys` no trae.
+windows = { version = "0.62", features = [
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_System_TaskScheduler",
+    "Win32_System_Variant",
+] }
+windows-service.workspace = true
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Networking_WinHttp",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Services",
+    "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+lightkilla-core = { path = "../lightkilla-core", features = ["testing"] }

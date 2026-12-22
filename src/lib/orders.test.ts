@@ -1,0 +1,164 @@
+// Pruebas de lo que se dice y lo que queda en el borrador tras una orden: pnpm test:ui
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { changes, fitLook, isOff, mergeStates, OFF, withLook } from "./lights.ts";
+import { emptyText, type Order, outcome, rereadText, survives, withLooks } from "./orders.ts";
+import type { ApplyResult, Change, DeviceError, Light, Look, State } from "./types.ts";
+
+const state: State = JSON.parse(readFileSync(new URL("./state.fixture.json", import.meta.url), "utf8"));
+const JRGB1 = "msi:7E2700000000/jrgb1"; // encendida
+const VENT = "msi:7E2700000000/jargb1"; // encendida
+const JARGB2 = "msi:7E2700000000/jargb2"; // apagada
+const RAM1 = "ram/71"; // encendida
+const RAM2 = "ram/73"; // apagada
+const RAM: DeviceError = { device: "Memoria RAM", message: "El servicio está ocupado." };
+
+const FINE = { ramReading: false, unreachable: [], searchFailed: false, notices: [] };
+
+const get = (ls: Light[], id: string) => ls.find((l) => l.id === id)!;
+const edit = (ls: Light[], id: string, patch: Partial<Look>) =>
+  ls.map((l) => (l.id === id ? withLook(l, fitLook(l, patch)) : l));
+const noRam = state.lights.filter((l) => l.kind !== "ram");
+const allOff = (ls: Light[]): Change[] => ls.map((l) => ({ id: l.id, look: { ...l.look, effect: OFF } }));
+const allOn = (ls: Light[]): Change[] => ls.filter((l) => !l.hidden && isOff(l)).map((l) => ({ id: l.id, look: l.lastOn }));
+
+/** Lo que haría la app: el motor cambia lo mandado salvo los aparatos con error. */
+function run(kind: Order, before: Light[], draft: Light[], sent: Change[], errors: DeviceError[] = [], ram: State["ram"] = "ready") {
+  const bad = new Set(errors.map((e) => e.device));
+  const lights = withLooks(before, sent.filter((c) => !bad.has(get(before, c.id).device)));
+  const r: ApplyResult = { state: { lights, ram, ...FINE }, errors };
+  const after = mergeStates(withLooks(draft, sent), before, lights, survives(kind, sent, errors));
+  return { after, lights, ...outcome(kind, sent, before, r, after) };
+}
+
+let n = 0;
+const t = (name: string, fn: () => void) => {
+  try { fn(); n++; console.log("ok  ", name); }
+  catch (e) { process.exitCode = 1; console.log("FAIL", name, "\n", (e as Error).message); }
+};
+
+t("apagar todo: solo dice «todo» si se sabe", () => {
+  const off = (ls: Light[], ram?: State["ram"]) => run("off", ls, ls, allOff(ls), [], ram);
+  assert.deepEqual([off(state.lights).text, off(state.lights).undo], ["Todo apagado y guardado", true]);
+  assert.equal(off(noRam, "none").text, "Todo apagado y guardado");
+  assert.equal(off(noRam, "empty").text, "Todo apagado y guardado");
+  assert.equal(off(noRam, "unread").text, "Apagadas y guardadas las luces encontradas. Las de la RAM aún no se conocen");
+  assert.equal(off(noRam, "reading").text, "Apagadas y guardadas las luces encontradas. Las de la RAM aún se están buscando");
+  assert.equal(off(noRam, "driverMissing").text, "Apagadas y guardadas las luces encontradas. Las de la RAM no: falta PawnIO");
+});
+t("encender todo: solo dice «todo» si se sabe", () => {
+  const on = (ls: Light[], ram?: State["ram"]) => run("on", ls, ls, allOn(ls), [], ram);
+  assert.deepEqual([on(state.lights).text, on(state.lights).undo], ["Todo encendido y guardado", true]);
+  assert.equal(on(noRam, "unread").text, "Encendidas y guardadas las luces que estaban apagadas. Las de la RAM aún no se conocen");
+  assert.equal(on(noRam, "reading").text, "Encendidas y guardadas las luces que estaban apagadas. Las de la RAM aún se están buscando");
+  assert.equal(on(noRam, "driverMissing").text, "Encendidas y guardadas las luces que estaban apagadas. Las de la RAM no: falta PawnIO");
+});
+t("encender todo con otra luz a medio editar: la conserva y no dice «todo»", () => {
+  const draft = edit(state.lights, JRGB1, { brightness: 20 });
+  const r = run("on", state.lights, draft, allOn(draft));
+  assert.equal(r.text, "Encendidas y guardadas las luces que estaban apagadas. Quedan otros cambios sin aplicar");
+  assert.deepEqual(changes(r.after, r.lights).map((c) => c.id), [JRGB1]);
+  const both = run("on", noRam, edit(noRam, JRGB1, { brightness: 20 }), allOn(noRam), [], "unread");
+  assert.match(both.text!, /RAM aún no se conocen\. Quedan otros cambios sin aplicar$/);
+});
+t("si aparece otra luz mientras tanto, tampoco dice «todo»", () => {
+  const sent = allOff(noRam);
+  const lights = withLooks(state.lights, sent);
+  const { text } = outcome("off", sent, noRam, { state: { ...state, lights }, errors: [] }, lights);
+  assert.equal(text, "Apagadas y guardadas las luces encontradas");
+});
+t("apagar todo con la RAM rechazada: su tarjeta enseña lo del motor y se puede deshacer el resto", () => {
+  const r = run("off", state.lights, state.lights, allOff(state.lights), [RAM]);
+  assert.ok(!isOff(get(r.after, RAM1)), "la RAM sigue encendida");
+  assert.ok(isOff(get(r.after, JRGB1)));
+  assert.deepEqual(changes(r.after, r.lights), [], "sin cambios pendientes");
+  assert.deepEqual([r.text, r.undo], ["Apagadas las demás luces", true]);
+});
+t("encender todo con la RAM rechazada, y otra luz a medio editar", () => {
+  const draft = edit(state.lights, JRGB1, { brightness: 20 });
+  const r = run("on", state.lights, draft, allOn(draft), [RAM]);
+  assert.ok(isOff(get(r.after, RAM2)));
+  assert.ok(!isOff(get(r.after, JARGB2)));
+  assert.equal(get(r.after, JRGB1).look.brightness, 20);
+  assert.deepEqual([r.text, r.undo], ["Encendidas las demás luces. Quedan otros cambios sin aplicar", true]);
+});
+t("falla y no ha cambiado nada: solo el error", () => {
+  const before = withLooks(state.lights, allOff(noRam));
+  const r = run("off", before, before, allOff(before), [RAM]);
+  assert.deepEqual([r.text, r.undo], [null, false]);
+});
+t("el aparato que falla ha cambiado a medias: se dice y se puede deshacer", () => {
+  const board = state.lights.filter((l) => l.kind === "board");
+  const sent = allOff(board);
+  const lights = withLooks(board, sent.filter((c) => c.id === JRGB1));
+  const errors = [{ device: board[0].device, message: "x" }];
+  const { text, undo } = outcome("off", sent, board, { state: { lights, ram: "none", ...FINE }, errors }, lights);
+  assert.deepEqual([text, undo], ["Algunas luces sí han cambiado", true]);
+});
+t("con una luz sin guardar no se dice «todo»", () => {
+  const lights = edit(state.lights, JRGB1, { brightness: 20 }).map((l) => (l.id === JRGB1 ? { ...l, unsaved: true } : l));
+  const on = run("on", lights, lights, allOn(lights));
+  assert.equal(on.text, "Encendidas y guardadas las luces que estaban apagadas. Quedan luces sin guardar");
+  const one = [{ id: JRGB1, look: get(lights, JRGB1).look }];
+  const saved = lights.map((l) => ({ ...l, unsaved: false }));
+  const r: ApplyResult = { state: { ...state, lights: saved }, errors: [] };
+  // Volver a aplicarla conserva lo que se estuviera editando en las demás.
+  const draft = edit(lights, VENT, { brightness: 20 });
+  const after = mergeStates(draft, lights, saved, survives("apply", one, []));
+  assert.deepEqual(changes(after, saved).map((c) => c.id), [VENT]);
+  assert.equal(outcome("apply", one, lights, r, after).text, "Guardado en los componentes");
+});
+t("con un aparato que no contesta no se dice «todo»: se dice cuál", () => {
+  const seen = state.lights.filter((l) => l.kind === "ram");
+  const after = (kind: Order, before: Light[], sent: Change[], more: Partial<State>, errors: DeviceError[] = []) => {
+    const lights = withLooks(before, sent);
+    return outcome(kind, sent, before, { state: { ...state, lights, ...more }, errors }, lights).text;
+  };
+  const one = { unreachable: ["MSI PRO B650M-P"] };
+  assert.equal(after("off", seen, allOff(seen), one), "Apagadas y guardadas las luces encontradas. MSI PRO B650M-P no responde");
+  assert.equal(after("on", seen, allOn(seen), one), "Encendidas y guardadas las luces que estaban apagadas. MSI PRO B650M-P no responde");
+  assert.match(after("off", seen, allOff(seen), { unreachable: ["A", "B", "C"] })!, /\. A, B y C no responden$/);
+  assert.match(after("off", seen, allOff(seen), { searchFailed: true })!, /encontradas\. No se han podido buscar los aparatos USB$/);
+  // El que ya sale en los errores no se repite.
+  const both = after("off", seen, allOff(seen), one, [{ device: "MSI PRO B650M-P", message: "El aparato no responde." }]);
+  assert.equal(both, "Apagadas y guardadas las luces encontradas");
+});
+t("sin luces: solo dice que no hay ninguna si se ha podido mirar", () => {
+  const empty: State = { ...state, lights: [], ram: "none", ...FINE };
+  assert.equal(emptyText(empty), "No se ha encontrado ningún componente compatible.");
+  assert.equal(emptyText({ ...empty, unreachable: ["MSI PRO B650M-P"] }), "MSI PRO B650M-P no responde.");
+  assert.equal(emptyText({ ...empty, searchFailed: true }), "No se han podido buscar los componentes.");
+});
+t("volver a leer siempre dice algo, y «leídos» solo si se ha podido", () => {
+  const said = (lights: Light[], ram: State["ram"], more: Partial<State> = {}) => rereadText({ ...state, ...FINE, lights, ram, ...more });
+  assert.equal(said(state.lights, "ready"), "Memoria RAM leída: 2 luces");
+  assert.equal(said([...noRam, get(state.lights, RAM1)], "ready"), "Memoria RAM leída: 1 luz");
+  assert.equal(said(noRam, "empty"), "No se ha encontrado ninguna luz en la memoria RAM");
+  assert.equal(said(noRam, "driverMissing"), "Sigue faltando PawnIO");
+  assert.equal(said(noRam, "none"), "Componentes leídos");
+  assert.equal(said([], "none"), "No se ha encontrado ningún componente compatible");
+  assert.equal(said(noRam, "none", { unreachable: ["MSI PRO B650M-P"] }), "MSI PRO B650M-P no responde");
+  assert.equal(said(noRam, "none", { searchFailed: true }), "No se han podido buscar los componentes");
+});
+t("deshacer: si falla en parte se vuelve a ofrecer; si no, no", () => {
+  const off = withLooks(state.lights, allOff(state.lights));
+  const sent = changes(state.lights, off);
+  assert.deepEqual(sent.map((c) => c.id).includes(VENT), true);
+  const good = run("back", off, off, sent);
+  assert.deepEqual([good.text, good.undo], ["Las luces vuelven a estar como antes", false]);
+  const part = run("back", off, off, sent, [RAM]);
+  assert.deepEqual([part.text, part.undo], ["Las demás luces vuelven a estar como antes", true]);
+  assert.ok(isOff(get(part.after, RAM1)));
+  const none = run("back", off, off, sent.filter((c) => c.id === RAM1), [RAM]);
+  assert.deepEqual([none.text, none.undo], ["Las luces no han vuelto a como estaban", true]);
+});
+t("aplicar: conserva el borrador del aparato que falla y no dice nada", () => {
+  const draft = edit(edit(state.lights, RAM1, { brightness: 20 }), JRGB1, { brightness: 20 });
+  const sent = changes(draft, state.lights);
+  const r = run("apply", state.lights, draft, sent, [RAM]);
+  assert.deepEqual(changes(r.after, r.lights).map((c) => c.id), [RAM1]);
+  assert.deepEqual([r.text, r.undo], [null, false]);
+  assert.equal(run("apply", state.lights, draft, sent).text, "Guardado en los componentes");
+});
+
+console.log(`${n} pruebas ok`);

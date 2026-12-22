@@ -1,0 +1,348 @@
+/* Diálogos (Ajustes y confirmación). Solo tokens de src/styles/theme.css. */
+
+.dlg-backdrop {
+  position: fixed; inset: 0; z-index: 50; padding: 24px;
+  display: grid; place-items: center;
+  background: var(--backdrop); backdrop-filter: blur(6px);
+  animation: fade var(--t) var(--ease-out);
+}
+.dlg {
+  display: flex; flex-direction: column; max-height: min(86vh, 780px);
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-xl);
+  box-shadow: var(--shadow-lg); overflow: hidden;
+  animation: pop var(--t-slow) var(--ease-out);
+}
+.dlg-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+  padding: 20px 22px 16px; border-bottom: 1px solid var(--border);
+}
+.dlg-head h2 { font-size: var(--fs-lg); font-weight: 650; }
+.dlg-head p { margin: 4px 0 0; font-size: var(--fs-md); color: var(--muted); }
+.dlg-close {
+  display: grid; place-items: center; width: 30px; height: 30px; padding: 0; flex: none;
+  background: transparent; border-color: transparent; box-shadow: none;
+  color: var(--muted); border-radius: var(--r-sm);
+}
+.dlg-close:hover:not(:disabled) { background: var(--hover); color: var(--text); border-color: transparent; }
+.dlg-body { display: flex; flex-direction: column; gap: 24px; padding: 20px 22px 24px; overflow-y: auto; }
+.dlg-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 14px 22px; border-top: 1px solid var(--border); background: var(--surface-2);
+}
+.dlg-foot .spacer { flex: 1; }
+/* Si falta sitio, que se parta la pista de teclado, no el texto de los botones. */
+.dlg-foot button { white-space: nowrap; }
+.dlg-foot kbd, .dlg-hint kbd {
+  font: var(--fs-sm) var(--font-mono); padding: 1px 6px; border-radius: var(--r-xs);
+  border: 1px solid var(--border-strong); border-bottom-width: 2px;
+  background: var(--surface); color: var(--text-2);
+}
+.dlg-hint { font-size: var(--fs-sm); color: var(--muted); }
+
+/* Secciones */
+.dlg-section { display: flex; flex-direction: column; gap: 10px; }
+.dlg-section-head { display: flex; align-items: center; justify-content: space-between; }
+.dlg-section-head h3 {
+  font-size: var(--fs-sm); font-weight: 600; letter-spacing: .08em;
+  text-transform: uppercase; color: var(--muted);
+}
+.dlg-count {
+  font-size: var(--fs-sm); padding: 2px 8px; border-radius: var(--r-full);
+  background: var(--surface-3); color: var(--muted); font-variant-numeric: tabular-nums;
+}
+.dlg-card {
+  display: flex; flex-direction: column; gap: 14px;
+  padding: 14px 16px; border-radius: var(--r-lg);
+  background: var(--surface-2); border: 1px solid var(--border);
+}
+.dlg-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.dlg-row .toggle-text { flex: 1; }
+.dlg-row .segmented { width: 270px; flex: none; }
+
+/* Lista de monitores recordados */
+.mem-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.mem-item {
+  display: flex; align-items: center; gap: 14px; padding: 12px 14px;
+  border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  transition: border-color var(--t-fast) var(--ease);
+}
+.mem-item:hover { border-color: var(--border-strong); }
+.mem-icon {
+  flex: none; display: grid; place-items: center; width: 36px; height: 36px;
+  border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent);
+}
+.mem-item.offline .mem-icon { background: var(--surface-3); color: var(--muted); }
+.mem-main { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; }
+.mem-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mem-title strong {
+  font-size: var(--fs-md); font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.mem-serial { font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; font-family: var(--font-mono); }
+.mem-state {
+  flex: none; display: inline-flex; align-items: center; gap: 5px;
+  font-size: var(--fs-sm); font-weight: 600; padding: 2px 8px; border-radius: var(--r-full);
+  background: var(--surface-3); color: var(--muted);
+}
+.mem-state::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.mem-state.on { background: var(--success-soft); color: var(--success); }
+.mem-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.mem-chip {
+  font-size: var(--fs-sm); padding: 2px 7px; border-radius: var(--r-xs);
+  background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.mem-forget {
+  flex: none; font-size: var(--fs-sm); padding: 6px 11px;
+  background: transparent; color: var(--muted); box-shadow: none;
+}
+.mem-forget:hover:not(:disabled) { color: var(--danger); border-color: var(--danger-border); background: var(--danger-soft); }
+.mem-forget.armed,
+.mem-forget.armed:hover:not(:disabled) { color: var(--thumb); background: var(--danger); border-color: transparent; }
+.mem-empty {
+  display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 26px 16px;
+  border: 1px dashed var(--border-strong); border-radius: var(--r-lg);
+  color: var(--muted); text-align: center; font-size: var(--fs-md);
+}
+.mem-empty svg { width: 22px; height: 22px; opacity: .7; }
+
+/* Monitores recordados mientras cargan: dos filas con la forma de las de verdad. */
+.mem-skel { box-shadow: none; }
+.mem-skel .mem-icon { background: var(--surface-3); }
+.mem-skel .skel { display: block; height: 10px; border-radius: var(--r-full); background: var(--surface-3); }
+.mem-skel .skel.w40 { width: 40%; height: 12px; }
+.mem-skel .skel.w70 { width: 70%; }
+
+.dlg-error {
+  margin: 0; font-size: var(--fs-sm); padding: 9px 12px; border-radius: var(--r-md);
+  background: var(--danger-soft); color: var(--danger); border: 1px solid var(--danger-border);
+}
+
+/* Confirmación */
+.cfm { width: min(520px, 92vw); }
+.cfm-body { display: flex; align-items: center; gap: 18px; padding: 24px 24px 20px; }
+.cfm-body h2 { margin: 0 0 6px; font-size: var(--fs-lg); font-weight: 650; }
+.cfm-body p { margin: 0; font-size: var(--fs-md); line-height: 1.55; color: var(--muted); }
+.cfm-body p strong { color: var(--text); font-variant-numeric: tabular-nums; }
+.cfm-ring {
+  --p: 1;
+  flex: none; position: relative; width: 60px; height: 60px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: conic-gradient(var(--accent) calc(var(--p) * 360deg), var(--surface-3) 0);
+  transition: background 1s linear;
+}
+/* Con --p registrada (ConfirmDialog) la cuenta atrás es una animación continua hasta el plazo real. */
+.cfm-ring.smooth { transition: none; animation: cfm-drain linear forwards; }
+@keyframes cfm-drain { from { --p: 1; } to { --p: 0; } }
+.cfm-ring.urgent { background: conic-gradient(var(--warning) calc(var(--p) * 360deg), var(--surface-3) 0); }
+.cfm-ring span {
+  display: grid; place-items: center; width: 50px; height: 50px; border-radius: 50%;
+  background: var(--surface); font-weight: 700; font-size: var(--fs-xl); font-variant-numeric: tabular-nums;
+}
+
+/* Atajos de teclado */
+.keys { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.keys li { display: grid; grid-template-columns: 150px 1fr; gap: 12px; align-items: center; font-size: var(--fs-md); color: var(--text-2); }
+.keys li > span:first-child { display: flex; gap: 4px; flex-wrap: wrap; }
+.keys kbd {
+  font: var(--fs-sm) var(--font-mono); padding: 2px 6px; border-radius: var(--r-xs);
+  border: 1px solid var(--border-strong); border-bottom-width: 2px;
+  background: var(--surface-2); color: var(--text);
+}
+.keys-body { width: min(520px, 90vw); }
+.keys-body h2 { font-size: var(--fs-lg); font-weight: 650; }
+
+/* Acerca de / Sistema */
+.about-list { display: grid; grid-template-columns: max-content 1fr; align-items: baseline; gap: 8px 16px; margin: 0; font-size: var(--fs-md); }
+.about-list dt { color: var(--muted); }
+.about-list dd { margin: 0; min-width: 0; word-break: break-all; user-select: text; }
+.about-list .mono { font-family: var(--font-mono); font-size: var(--fs-sm); }
+.about-list a { color: var(--accent, inherit); }
+/* «Novedades» va en la línea de la versión: sin su alto de botón, que descolgaba la fila. */
+.about-list button.ghost { height: 24px; padding: 0 8px; margin-left: -4px; font-size: inherit; }
+.about-list .skel { display: inline-block; width: 45%; height: 10px; border-radius: var(--r-full); background: var(--surface-3); vertical-align: middle; }
+
+/* Anchos de diálogo */
+.dlg-sm { width: min(480px, 94vw); }
+.dlg-md { width: min(560px, 94vw); }
+.dlg-lg { width: min(600px, 94vw); }
+/* .dlg delante: gana a `[data-ui="vision"] h2` (650), como el estilo en línea de antes. */
+.dlg .dlg-title { font-size: var(--fs-lg); font-weight: 650; }
+
+/* Diálogos apilados encima de otros (Ajustes) */
+.dlg-backdrop.stack { z-index: 55; }
+/* Diálogo cuyo contenido llega después (las reglas de la autoconfiguración): anclado arriba,
+   para que al crecer no se recoloque y mueva la cabecera. */
+.dlg-backdrop.top { place-items: start center; padding-top: max(24px, 8vh); }
+.dlg-note { margin: 0; font-size: var(--fs-md); line-height: 1.55; color: var(--muted); }
+.dlg-note strong { color: var(--text); }
+
+/* Lista de conflictos */
+.cf-groups { display: flex; flex-direction: column; gap: 8px; }
+.cf-group { border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface-2); overflow: hidden; }
+.cf-group summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 14px; cursor: pointer; list-style: none;
+}
+.cf-group summary::-webkit-details-marker { display: none; }
+.cf-group summary::before { content: "▸"; color: var(--muted); margin-right: 8px; transition: transform var(--t-fast) var(--ease); }
+.cf-group[open] summary::before { transform: rotate(90deg); }
+.cf-group summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.cf-file { flex: 1; min-width: 0; font: var(--fs-sm) var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.cf-group ul { list-style: none; margin: 0; padding: 0 14px 12px; display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; }
+.cf-group li { display: flex; gap: 10px; align-items: flex-start; }
+.cf-line { flex: none; font: var(--fs-sm) var(--font-mono); color: var(--muted); padding-top: 7px; min-width: 44px; }
+.cf-group pre {
+  margin: 0; flex: 1; min-width: 0; padding: 6px 10px; border-radius: var(--r-sm);
+  background: var(--code-bg); font: var(--fs-sm) var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+}
+
+/* Opciones grandes */
+.opt-list { display: flex; flex-direction: column; gap: 10px; }
+button.opt {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px; height: auto;
+  padding: 14px 16px; text-align: left; border-radius: var(--r-lg);
+}
+button.opt small { font-weight: 400; font-size: var(--fs-sm); color: var(--muted); }
+
+/* Hyprland no está en ejecución */
+.nohypr { flex: 1; display: grid; place-items: center; padding: 32px; }
+.nohypr-card { max-width: 440px; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+.nohypr-card h2 { margin: 0; font-size: var(--fs-xl); font-weight: 650; }
+.nohypr-card p { margin: 0; line-height: 1.6; color: var(--muted); font-size: var(--fs-md); }
+.nohypr-icon { display: grid; place-items: center; width: 64px; height: 64px; border-radius: var(--r-xl); background: var(--warning-soft); color: var(--warning); }
+.nohypr-icon svg { width: 30px; height: 30px; }
+
+/* Asistente de primera ejecución */
+.ob { width: min(560px, 94vw); }
+.ob-body { padding: 28px 28px 8px; display: flex; flex-direction: column; gap: 14px; min-height: 300px; }
+.ob-body h2 { margin: 0; font-size: var(--fs-xl); font-weight: 650; }
+.ob-body p { margin: 0; line-height: 1.6; color: var(--muted); font-size: var(--fs-md); }
+.ob-logo { width: 64px; height: 64px; }
+/* El paso nuevo entra por el lado hacia el que se va (sin escalonado). Con el teclado, en seco. */
+.ob-body.ob-fwd { animation: ob-in-fwd 220ms var(--ease-out); }
+.ob-body.ob-back { animation: ob-in-back 220ms var(--ease-out); }
+@keyframes ob-in-fwd { from { opacity: 0; transform: translateX(16px); } }
+@keyframes ob-in-back { from { opacity: 0; transform: translateX(-16px); } }
+html.kbd-nav .ob-body { animation: none; }
+.ob-badge { align-self: flex-start; font-size: var(--fs-sm); font-weight: 600; padding: 2px 8px; border-radius: var(--r-full); background: var(--accent-soft); color: var(--accent); }
+.ob-dots { display: flex; gap: 6px; align-items: center; }
+.ob-dots span { width: 7px; height: 7px; border-radius: 50%; background: var(--surface-3); transition: width var(--t) var(--ease-out), background var(--t) var(--ease), opacity var(--t) var(--ease), border-radius var(--t) var(--ease); }
+.ob-dots span.on { background: var(--accent); width: 20px; border-radius: var(--r-full); }
+.ob-dots span.done { background: var(--accent); opacity: .5; }
+
+/* Botón destacado "Autoconfiguración" de la barra superior */
+button.auto-btn {
+  display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px;
+  margin-right: 4px; border-radius: var(--r-full); font-size: var(--fs-sm);
+}
+button.auto-btn .auto-state {
+  font-size: var(--fs-sm); padding: 1px 7px; border-radius: var(--r-full);
+  background: var(--surface-3); color: var(--muted);
+  transition: background var(--t) var(--ease), color var(--t) var(--ease);
+}
+button.auto-btn.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+button.auto-btn .auto-state::before { content: "○"; margin-right: 4px; }
+button.auto-btn.on .auto-state { background: var(--accent); color: var(--accent-fg); }
+button.auto-btn.on .auto-state::before { content: "●"; }
+/* «Activada» y «Desactivada» comparten celda: el botón mide siempre lo de la más larga, y no
+   desplaza las pestañas al llegar los ajustes ni al cambiar de estado. */
+button.auto-btn .auto-labels { display: inline-grid; justify-items: center; }
+button.auto-btn .auto-labels > * { grid-area: 1 / 1; }
+button.auto-btn .auto-labels > [data-sizer] { visibility: hidden; }
+button.auto-btn .auto-short { display: none; }
+@media (max-width: 1000px) {
+  button.auto-btn .auto-long { display: none; }
+  button.auto-btn .auto-short { display: inline; }
+}
+
+/* Actualizaciones */
+.update-pill {
+  border-color: var(--accent); color: var(--accent); background: var(--accent-soft);
+  font-size: var(--fs-sm); font-weight: 600; white-space: nowrap;
+}
+@media (max-width: 1000px) { .update-pill { max-width: 150px; overflow: hidden; text-overflow: ellipsis; } }
+.upd-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.upd-actions button { display: inline-flex; align-items: center; gap: 8px; }
+.upd-note { color: var(--muted); font-size: var(--fs-sm); }
+.upd-instructions {
+  margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--accent-soft);
+  font-family: var(--font-mono); font-size: var(--fs-sm); white-space: pre-wrap; user-select: text; overflow-wrap: anywhere;
+}
+/* Deshabilitado no es «apagado»: carril rayado y mando hueco, en vez de solo más tenue; el
+   texto conserva su contraste porque la explicación de por qué va justo debajo. */
+.toggle.disabled { cursor: not-allowed; }
+.toggle.disabled .toggle-text strong { color: var(--text-2); }
+label.toggle.disabled .toggle-track {
+  background: repeating-linear-gradient(-45deg, var(--surface-3) 0 3px, transparent 3px 6px);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+label.toggle.disabled .toggle-track::after { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
+.spinner {
+  width: 12px; height: 12px; border-radius: 50%; border: 2px solid currentColor; border-top-color: transparent;
+  animation: upd-spin .7s linear infinite;
+}
+@keyframes upd-spin { to { transform: rotate(360deg); } }
+@keyframes upd-pulse { 50% { opacity: .3; } }
+/* Con movimiento reducido no gira, pero sigue indicando que hay algo en marcha: un pulso de
+   opacidad. `html` y !important para ganar al corte general de App.css y vision.css. */
+@media (prefers-reduced-motion: reduce) {
+  html .spinner { animation: upd-pulse 1.6s ease-in-out infinite !important; }
+}
+
+/* Ajustes con apartados */
+.dlg-settings { width: min(820px, 94vw); height: min(640px, 88vh); max-height: none; }
+.settings-layout { flex: 1; min-height: 0; display: flex; }
+.settings-nav {
+  position: relative; /* referencia del indicador deslizante */
+  flex: none; width: 190px; display: flex; flex-direction: column; gap: 2px;
+  padding: 12px 10px; overflow-y: auto;
+  background: var(--surface-2); border-right: 1px solid var(--border);
+}
+.settings-tab {
+  position: relative; z-index: 1; display: flex; align-items: center; justify-content: flex-start; width: 100%;
+  padding: 9px 12px 9px 14px; text-align: left; white-space: nowrap;
+  background: transparent; border-color: transparent; box-shadow: none;
+  color: var(--text-2); font-size: var(--fs-md); border-radius: var(--r-md);
+}
+/* :not(:disabled) para ganar a `button:hover:not(:disabled)` (borde y fondo genéricos). */
+.settings-tab:hover:not(:disabled) { background: var(--hover); color: var(--text); border-color: transparent; }
+/* El fondo y la barra de la pestaña activa los pone el indicador, que se desliza. */
+.settings-tab[aria-selected="true"],
+.settings-tab[aria-selected="true"]:hover:not(:disabled) { background: transparent; color: var(--text); font-weight: 600; }
+.settings-ind { border-radius: var(--r-md); background: var(--surface-3); }
+.settings-ind::before {
+  content: ""; position: absolute; left: 3px; top: 8px; bottom: 8px; width: 3px;
+  border-radius: var(--r-full); background: var(--accent);
+}
+.settings-tab:focus-visible, .settings-panel:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.settings-panel {
+  flex: 1; min-width: 0; overflow-y: auto; padding: 20px 22px 24px;
+  display: flex; flex-direction: column; gap: 20px;
+}
+/* El panel se remonta (key) en cada apartado. Al abrir Ajustes su contenido sube escalonado;
+   al cambiar de apartado, un fundido corto sin retraso; y si el cambio llega antes de que
+   acabe el anterior (.quick), aparece tal cual: reiniciar la entrada lo dejaba en blanco. */
+.settings-panel > * { animation: settings-in var(--t-slow) var(--ease-out) backwards; }
+.settings-panel > :nth-child(2) { animation-delay: 35ms; }
+.settings-panel > :nth-child(3) { animation-delay: 70ms; }
+.settings-panel > :nth-child(n+4) { animation-delay: 100ms; }
+.settings-panel.switch > * { animation: settings-fade 150ms var(--ease-out); }
+.settings-panel.quick > * { animation: none; }
+@keyframes settings-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes settings-fade { from { opacity: 0; } }
+/* Con el teclado (html.kbd-nav, ver App.css) el apartado nuevo aparece en seco. */
+html.kbd-nav .settings-panel > * { animation-duration: 0s !important; animation-delay: 0s !important; }
+.settings-panel-head h3 { font-size: var(--fs-lg); font-weight: 650; color: var(--text); }
+.settings-panel-head p { margin: 4px 0 0; font-size: var(--fs-md); color: var(--muted); }
+
+@media (max-width: 620px) {
+  .settings-layout { flex-direction: column; }
+  .settings-nav {
+    width: auto; flex-direction: row; overflow-x: auto; overflow-y: hidden; gap: 4px;
+    padding: 8px 10px; border-right: 0; border-bottom: 1px solid var(--border);
+  }
+  .settings-tab { width: auto; flex: none; }
+  .settings-ind::before { left: 10px; right: 10px; top: auto; bottom: 2px; width: auto; height: 3px; }
+}

@@ -1,0 +1,36 @@
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Author>mmgonzalez66</Author>
+    <Description>Busca e instala las versiones nuevas de LightKilla. Se quita al desinstalarla.</Description>
+  </RegistrationInfo>
+  <Triggers>
+    <TimeTrigger>
+      <StartBoundary>2026-01-01T00:00:00</StartBoundary>
+      <Repetition>
+        <Interval>PT6H</Interval>
+      </Repetition>
+      <RandomDelay>PT30M</RandomDelay>
+    </TimeTrigger>
+    <BootTrigger>
+      <Delay>PT2M</Delay>
+    </BootTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Sistema">
+      <UserId>S-1-5-18</UserId>
+    </Principal>
+  </Principals>
+  <Settings>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>true</RunOnlyIfNetworkAvailable>
+    <ExecutionTimeLimit>PT5M</ExecutionTimeLimit>
+  </Settings>
+  <Actions Context="Sistema">
+    <Exec>
+      <Command>%SystemRoot%\System32\sc.exe</Command>
+      <Arguments>start LightKillaActualizar programada</Arguments>
+    </Exec>
+  </Actions>
+</Task>

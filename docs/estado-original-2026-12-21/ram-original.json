@@ -1,0 +1,474 @@
+[
+ {
+  "tipo": 1,
+  "nombre": "ENE DRAM",
+  "marca": "ENE",
+  "descripcion": "ENE SMBus Device",
+  "version": "AUDA0-E6K5-0101",
+  "serie": "",
+  "ruta": "I2C: PawnIO SMBus PIIX4 0, address 0x71",
+  "modo_activo": 6,
+  "modos": [
+   {
+    "nombre": "Direct",
+    "valor": 65535,
+    "flags": 32,
+    "vel_min": 0,
+    "vel_max": 0,
+    "bri_min": 0,
+    "bri_max": 0,
+    "col_min": 0,
+    "col_max": 0,
+    "vel": 0,
+    "brillo": 0,
+    "dir": 0,
+    "modo_color": 1,
+    "colores": [],
+    "crudo": "070044697265637400ffff000020000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000"
+   },
+   {
+    "nombre": "Off",
+    "valor": 0,
+    "flags": 256,
+    "vel_min": 0,
+    "vel_max": 0,
+    "bri_min": 0,
+    "bri_max": 0,
+    "col_min": 0,
+    "col_max": 0,
+    "vel": 0,
+    "brillo": 0,
+    "dir": 0,
+    "modo_color": 0,
+    "colores": [],
+    "crudo": "04004f6666000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+   },
+   {
+    "nombre": "Static",
+    "valor": 1,
+    "flags": 288,
+    "vel_min": 0,
+    "vel_max": 0,
+    "bri_min": 0,
+    "bri_max": 0,
+    "col_min": 0,
+    "col_max": 0,
+    "vel": 0,
+    "brillo": 0,
+    "dir": 0,
+    "modo_color": 1,
+    "colores": [],
+    "crudo": "0700537461746963000100000020010000000000000000000000000000000000000000000000000000000000000000000000000000010000000000"
+   },
+   {
+    "nombre": "Breathing",
+    "valor": 2,
+    "flags": 417,
+    "vel_min": 4,
+    "vel_max": 0,
+    "bri_min": 0,
+    "bri_max": 0,
+    "col_min": 0,
+    "col_max": 0,
+    "vel": 2,
+    "brillo": 0,
+    "dir": 0,
+    "modo_color": 1,
+    "colores": [],
+    "crudo": "0a00427265617468696e670002000000a1010000040000000000000000000000000000000000000000000000020000000000000000000000010000000000"
+   },
+   {
+    "nombre": "Flashing",
+    "valor": 3,
+    "flags": 289,
+    "vel_min": 4,
+    "vel_max": 0,
+    "bri_min": 0,
+    "bri_max": 0,
+    "col_min": 0,
+    "col_max": 0,
+    "vel": 2,
+    "brillo": 0,
+    "dir": 0,
+    "modo_color": 1,
+    "colores": [],
+    "crudo": "0900466c617368696e67000300000021010000040000000000000000000000000000000000000000000000020000000000000000000000010000000000"
+   },
+   {
+    "nombre": "Spectrum Cycle",
+    "valor": 4,
+    "flags": 257,
+    "vel_min": 4,
+    "vel_max": 0,
+    "bri_min": 0,
+    "bri_max": 0,
+    "col_min": 0,
+    "col_max": 0,
+    "vel": 2,
+    "brillo": 0,
+    "dir": 0,
+    "modo_color": 0,
+    "colores": [],
+    "crudo": "0f00537065637472756d204379636c65000400000001010000040000000000000000000000000000000000000000000000020000000000000000000000000000000000"
+   },
+   {
+    "nombre": "Rainbow",
+    "valor": 5,
+    "flags": 259,
+    "vel_min": 4,
+    "vel_max": 0,
+    "bri_min": 0,
+    "bri_max": 0,
+    "col_min": 0,
+    "col_max": 0,
+    "vel": 0,
+    "brillo": 0,
+    "dir": 0,
+    "modo_color": 0,
+    "colores": [],
+    "crudo": "08005261696e626f77000500000003010000040000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+   },
+   {
+    "nombre": "Chase Fade",
+    "valor": 7,
+    "flags": 419,
+    "vel_min": 4,
+    "vel_max": 0,
+    "bri_min": 0,
+    "bri_max": 0,
+    "col_min": 0,
+    "col_max": 0,
+    "vel": 2,
+    "brillo": 0,
+    "dir": 0,
+    "modo_color": 1,
+    "colores": [],
+    "crudo": "0b00436861736520466164650007000000a3010000040000000000000000000000000000000000000000000000020000000000000000000000010000000000"
+   },
+   {
+    "nombre": "Chase",
+    "valor": 9,
+    "flags": 419,
+    "vel_min": 4,
+    "vel_max": 0,
+    "bri_min": 0,
+    "bri_max": 0,
+    "col_min": 0,
+    "col_max": 0,
+    "vel": 2,
+    "brillo": 0,
+    "dir": 0,
+    "modo_color": 1,
+    "colores": [],
+    "crudo": "060043686173650009000000a3010000040000000000000000000000000000000000000000000000020000000000000000000000010000000000"
+   },
+   {
+    "nombre": "Random Flicker",
+    "valor": 13,
+    "flags": 257,
+    "vel_min": 4,
+    "vel_max": 0,
+    "bri_min": 0,
+    "bri_max": 0,
+    "col_min": 0,
+    "col_max": 0,
+    "vel": 2,
+    "brillo": 0,
+    "dir": 0,
+    "modo_color": 0,
+    "colores": [],
+    "crudo": "0f0052616e646f6d20466c69636b6572000d00000001010000040000000000000000000000000000000000000000000000020000000000000000000000000000000000"
+   }
+  ],
+  "zonas": [
+   {
+    "nombre": "DRAM",
+    "tipo": 1,
+    "min": 8,
+    "max": 8,
+    "leds": 8,
+    "segmentos": []
+   }
+  ],
+  "leds": [
+   [
+    "DRAM LED 1",
+    0
+   ],
+   [
+    "DRAM LED 2",
+    1
+   ],
+   [
+    "DRAM LED 3",
+    2
+   ],
+   [
+    "DRAM LED 4",
+    3
+   ],
+   [
+    "DRAM LED 5",
+    4
+   ],
+   [
+    "DRAM LED 6",
+    5
+   ],
+   [
+    "DRAM LED 7",
+    6
+   ],
+   [
+    "DRAM LED 8",
+    7
+   ]
+  ],
+  "colores": [
+   "ff0000",
+   "0000ff",
+   "ff0000",
+   "ff0000",
+   "ff0000",
+   "ff0000",
+   "ff0000",
+   "ff0000"
+  ]
+ },
+ {
+  "tipo": 1,
+  "nombre": "ENE DRAM",
+  "marca": "ENE",
+  "descripcion": "ENE SMBus Device",
+  "version": "AUDA0-E6K5-0101",
+  "serie": "",
+  "ruta": "I2C: PawnIO SMBus PIIX4 0, address 0x73",
+  "modo_activo": 6,
+  "modos": [
+   {
+    "nombre": "Direct",
+    "valor": 65535,
+    "flags": 32,
+    "vel_min": 0,
+    "vel_max": 0,
+    "bri_min": 0,
+    "bri_max": 0,
+    "col_min": 0,
+    "col_max": 0,
+    "vel": 0,
+    "brillo": 0,
+    "dir": 0,
+    "modo_color": 1,
+    "colores": [],
+    "crudo": "070044697265637400ffff000020000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000"
+   },
+   {
+    "nombre": "Off",
+    "valor": 0,
+    "flags": 256,
+    "vel_min": 0,
+    "vel_max": 0,
+    "bri_min": 0,
+    "bri_max": 0,
+    "col_min": 0,
+    "col_max": 0,
+    "vel": 0,
+    "brillo": 0,
+    "dir": 0,
+    "modo_color": 0,
+    "colores": [],
+    "crudo": "04004f6666000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+   },
+   {
+    "nombre": "Static",
+    "valor": 1,
+    "flags": 288,
+    "vel_min": 0,
+    "vel_max": 0,
+    "bri_min": 0,
+    "bri_max": 0,
+    "col_min": 0,
+    "col_max": 0,
+    "vel": 0,
+    "brillo": 0,
+    "dir": 0,
+    "modo_color": 1,
+    "colores": [],
+    "crudo": "0700537461746963000100000020010000000000000000000000000000000000000000000000000000000000000000000000000000010000000000"
+   },
+   {
+    "nombre": "Breathing",
+    "valor": 2,
+    "flags": 417,
+    "vel_min": 4,
+    "vel_max": 0,
+    "bri_min": 0,
+    "bri_max": 0,
+    "col_min": 0,
+    "col_max": 0,
+    "vel": 2,
+    "brillo": 0,
+    "dir": 0,
+    "modo_color": 1,
+    "colores": [],
+    "crudo": "0a00427265617468696e670002000000a1010000040000000000000000000000000000000000000000000000020000000000000000000000010000000000"
+   },
+   {
+    "nombre": "Flashing",
+    "valor": 3,
+    "flags": 289,
+    "vel_min": 4,
+    "vel_max": 0,
+    "bri_min": 0,
+    "bri_max": 0,
+    "col_min": 0,
+    "col_max": 0,
+    "vel": 2,
+    "brillo": 0,
+    "dir": 0,
+    "modo_color": 1,
+    "colores": [],
+    "crudo": "0900466c617368696e67000300000021010000040000000000000000000000000000000000000000000000020000000000000000000000010000000000"
+   },
+   {
+    "nombre": "Spectrum Cycle",
+    "valor": 4,
+    "flags": 257,
+    "vel_min": 4,
+    "vel_max": 0,
+    "bri_min": 0,
+    "bri_max": 0,
+    "col_min": 0,
+    "col_max": 0,
+    "vel": 2,
+    "brillo": 0,
+    "dir": 0,
+    "modo_color": 0,
+    "colores": [],
+    "crudo": "0f00537065637472756d204379636c65000400000001010000040000000000000000000000000000000000000000000000020000000000000000000000000000000000"
+   },
+   {
+    "nombre": "Rainbow",
+    "valor": 5,
+    "flags": 259,
+    "vel_min": 4,
+    "vel_max": 0,
+    "bri_min": 0,
+    "bri_max": 0,
+    "col_min": 0,
+    "col_max": 0,
+    "vel": 0,
+    "brillo": 0,
+    "dir": 0,
+    "modo_color": 0,
+    "colores": [],
+    "crudo": "08005261696e626f77000500000003010000040000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+   },
+   {
+    "nombre": "Chase Fade",
+    "valor": 7,
+    "flags": 419,
+    "vel_min": 4,
+    "vel_max": 0,
+    "bri_min": 0,
+    "bri_max": 0,
+    "col_min": 0,
+    "col_max": 0,
+    "vel": 2,
+    "brillo": 0,
+    "dir": 0,
+    "modo_color": 1,
+    "colores": [],
+    "crudo": "0b00436861736520466164650007000000a3010000040000000000000000000000000000000000000000000000020000000000000000000000010000000000"
+   },
+   {
+    "nombre": "Chase",
+    "valor": 9,
+    "flags": 419,
+    "vel_min": 4,
+    "vel_max": 0,
+    "bri_min": 0,
+    "bri_max": 0,
+    "col_min": 0,
+    "col_max": 0,
+    "vel": 2,
+    "brillo": 0,
+    "dir": 0,
+    "modo_color": 1,
+    "colores": [],
+    "crudo": "060043686173650009000000a3010000040000000000000000000000000000000000000000000000020000000000000000000000010000000000"
+   },
+   {
+    "nombre": "Random Flicker",
+    "valor": 13,
+    "flags": 257,
+    "vel_min": 4,
+    "vel_max": 0,
+    "bri_min": 0,
+    "bri_max": 0,
+    "col_min": 0,
+    "col_max": 0,
+    "vel": 2,
+    "brillo": 0,
+    "dir": 0,
+    "modo_color": 0,
+    "colores": [],
+    "crudo": "0f0052616e646f6d20466c69636b6572000d00000001010000040000000000000000000000000000000000000000000000020000000000000000000000000000000000"
+   }
+  ],
+  "zonas": [
+   {
+    "nombre": "DRAM",
+    "tipo": 1,
+    "min": 8,
+    "max": 8,
+    "leds": 8,
+    "segmentos": []
+   }
+  ],
+  "leds": [
+   [
+    "DRAM LED 1",
+    0
+   ],
+   [
+    "DRAM LED 2",
+    1
+   ],
+   [
+    "DRAM LED 3",
+    2
+   ],
+   [
+    "DRAM LED 4",
+    3
+   ],
+   [
+    "DRAM LED 5",
+    4
+   ],
+   [
+    "DRAM LED 6",
+    5
+   ],
+   [
+    "DRAM LED 7",
+    6
+   ],
+   [
+    "DRAM LED 8",
+    7
+   ]
+  ],
+  "colores": [
+   "ff0000",
+   "0000ff",
+   "ff0000",
+   "ff0000",
+   "ff0000",
+   "ff0000",
+   "ff0000",
+   "ff0000"
+  ]
+ }
+]

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "resources": {
+      "../target/release/lightkilla-servicio.exe": "lightkilla-servicio.exe",
+      "../LICENSE": "LICENSE",
+      "../THIRD-PARTY.md": "THIRD-PARTY.md",
+      "../LICENSES/": "LICENSES/"
+    },
+    "windows": {
+      "webviewInstallMode": { "type": "skip" },
+      "nsis": {
+        "installMode": "perMachine",
+        "languages": ["Spanish"],
+        "installerHooks": "installer.nsh"
+      }
+    }
+  }
+}

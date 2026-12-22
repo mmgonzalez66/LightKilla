@@ -1,0 +1,4 @@
+# Los ejecutables llevan dentro lo que necesitan de Visual C++ (`crt-static`), y Windows solo busca
+# sus bibliotecas en System32 (0x800): así, una colocada en la carpeta de al lado no se carga.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=/DEPENDENTLOADFLAG:0x800"]

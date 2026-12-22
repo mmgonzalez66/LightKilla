@@ -1,0 +1,182 @@
+# Publica una versión al subir su etiqueta, como v1.2.3. Las apps instaladas se actualizan solas desde ahí: si algo
+# no pasa o no coincide, no se publica nada.
+name: Publicar
+on:
+  push:
+    tags: ['v*']
+
+# Cada trabajo pide los suyos.
+permissions: {}
+
+# De una en una, y sin que la que espera pierda el turno si llega otra.
+concurrency:
+  group: publicar
+  queue: max
+
+env:
+  GH_REPO: ${{ github.repository }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node scripts/check-version.mjs "$GITHUB_REF_NAME"
+      # Aquí, para no enterarse después de compilarlo todo. «publicar» lo repite, porque puede correr días más tarde.
+      - &se-puede-publicar
+        name: Comprobar que se puede publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Sin `refs/`, GitHub no encuentra las etiquetas anotadas (`git tag -a`).
+          commit="$(gh api "repos/{owner}/{repo}/commits/refs/tags/$GITHUB_REF_NAME" --jq .sha)"
+          if [[ "$commit" != "$GITHUB_SHA" ]]; then
+            echo "::error::La etiqueta $GITHUB_REF_NAME ya está en otro commit."
+            exit 1
+          fi
+          published="$(gh api --paginate "repos/{owner}/{repo}/releases" --jq '.[] | select(.draft | not).tag_name')"
+          if grep -qxF "$GITHUB_REF_NAME" <<< "$published"; then
+            echo "::error::$GITHUB_REF_NAME ya está publicada."
+            exit 1
+          fi
+          # La que se publica pasa a ser la última, que es la que instalan las apps.
+          newest="$(printf '%s\n' "$GITHUB_REF_NAME" "$published" | sort -V | tail -n 1)"
+          if [[ "$newest" != "$GITHUB_REF_NAME" ]]; then
+            echo "::error::Ya está publicada $newest, que es más nueva que $GITHUB_REF_NAME."
+            exit 1
+          fi
+
+  comprobar:
+    needs: version
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  # El único que ve la clave secreta y puede escribir en el repositorio. No ejecuta nada del proyecto ni de sus
+  # paquetes: solo la acción que trae el instalador, los programas de la máquina de GitHub y minisign, comprobado
+  # por su huella.
+  publicar:
+    needs: comprobar
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Con la clave guardada solo en este entorno, GitHub no se la da a ningún otro trabajo.
+    environment: publicar
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: instalador
+          path: publicar
+      - name: Calcular la huella
+        run: |
+          installer="LightKilla_${GITHUB_REF_NAME#v}_x64-setup.exe"
+          found="$(find publicar -mindepth 1 -printf '%y %P\n')"
+          if [[ "$found" != "f $installer" ]]; then
+            echo "::error::Se esperaba solo $installer y ha llegado ${found@Q}."
+            exit 1
+          fi
+          cd publicar
+          sha256sum "$installer" | tee SHA256SUMS
+      - name: Traer las notas y la clave pública
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Del commit de la etiqueta, no de lo que haya dejado la compilación.
+          for file in CHANGELOG.md packaging/minisign.pub; do
+            gh api -H "Accept: application/vnd.github.raw+json" \
+              "repos/{owner}/{repo}/contents/$file?ref=$GITHUB_SHA" > "$(basename "$file")"
+          done
+          awk -v title="## [${GITHUB_REF_NAME#v}]" \
+            '/^## / { if (on) exit; on = index($0, title) == 1; next } on' CHANGELOG.md | tee notas.md
+          if ! grep -q '[^[:space:]]' notas.md; then
+            echo "::error::CHANGELOG.md no cuenta nada de $GITHUB_REF_NAME."
+            exit 1
+          fi
+      - name: Traer minisign
+        run: |
+          curl -fsSL --proto '=https' --retry 3 -o minisign.tar.gz \
+            https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-linux.tar.gz
+          echo "9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73  minisign.tar.gz" | sha256sum -c -
+          tar -xzf minisign.tar.gz --strip-components=2 minisign-linux/x86_64/minisign
+      - name: Firmar
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+        run: |
+          if [[ -z "$MINISIGN_SECRET_KEY" ]]; then
+            echo "::error::Falta el secreto MINISIGN_SECRET_KEY."
+            exit 1
+          fi
+          trap 'rm -f clave' EXIT
+          (umask 077 && printf '%s\n' "$MINISIGN_SECRET_KEY" > clave)
+          # Sin entrada: si la clave tuviera contraseña, falla en vez de quedarse esperándola.
+          ./minisign -S -s clave -m publicar/SHA256SUMS -t "LightKilla $GITHUB_REF_NAME" < /dev/null
+      # Con la clave que llevan las apps y en el único formato que aceptan (-H).
+      - name: Comprobar la firma
+        run: ./minisign -V -H -p minisign.pub -m publicar/SHA256SUMS
+      - *se-puede-publicar
+      # Como borrador hasta que está todo: las apps miran releases/latest, que no incluye los borradores.
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          drafts="$(gh api --paginate "repos/{owner}/{repo}/releases" \
+            --jq '.[] | select(.draft and .tag_name == env.GITHUB_REF_NAME).id')"
+          for id in $drafts; do
+            echo "Se borra el borrador $id de $GITHUB_REF_NAME, de un intento anterior que no acabó."
+            gh api --method DELETE "repos/{owner}/{repo}/releases/$id"
+          done
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "LightKilla ${GITHUB_REF_NAME#v}" \
+            --notes-file notas.md publicar/*
+          # Lo que ha llegado a GitHub tiene que ser, byte a byte, lo que se ha firmado.
+          gh release download "$GITHUB_REF_NAME" --dir subido
+          diff --recursive publicar subido
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+
+  # Con la versión ya publicada, comprueba que la anterior se actualiza sola a ella, como en el PC de cualquiera. Si no,
+  # quien la tenga tampoco recibirá la que lo arregle, y hay que saberlo cuanto antes.
+  actualizar:
+    needs: publicar
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Traer la versión anterior
+        id: anterior
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # La mayor de las publicadas, sin contar esta.
+          previous="$(gh api --paginate "repos/{owner}/{repo}/releases" \
+            --jq '.[] | select(.draft or .prerelease | not).tag_name | select(. != env.GITHUB_REF_NAME)' |
+            sort -V | tail -n 1)"
+          if [[ -z "$previous" ]]; then
+            echo "::notice::$GITHUB_REF_NAME es la primera que se publica: no hay ninguna anterior."
+            exit 0
+          fi
+          gh release download "$previous" --dir "$RUNNER_TEMP/anterior" \
+            --pattern "LightKilla_${previous#v}_x64-setup.exe"
+          echo "version=$previous" >> "$GITHUB_OUTPUT"
+      - name: Instalarla y esperar a que se ponga sola la nueva
+        if: steps.anterior.outputs.version
+        env:
+          PREVIOUS: ${{ steps.anterior.outputs.version }}
+        run: |
+          if ! powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prueba-instalador.ps1 \
+            -Instalador "$RUNNER_TEMP"/anterior/*.exe -Publicada "${GITHUB_REF_NAME#v}"; then
+            echo "::error::$GITHUB_REF_NAME ya está publicada, pero $PREVIOUS no se actualiza sola a ella."
+            exit 1
+          fi

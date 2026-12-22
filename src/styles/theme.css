@@ -1,0 +1,115 @@
+/* ===========================================================================
+   Display00 · tokens de diseño
+   Aquí, los que no dependen del tema (letra, radios, movimiento) y los nombres de los de
+   color. Los colores de cada tema salen de src/lib/themes.ts: src/lib/theme.ts los aplica en
+   línea sobre <html data-theme="id">. Abajo queda el oscuro, como valor previo al JS.
+   =========================================================================== */
+
+:root {
+  /* Tipografía */
+  --font: "Inter", "Inter Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "Fira Code", ui-monospace, monospace;
+  /* Escala de letra: 12 px como mínimo (--fs-xs y --fs-sm coinciden; lo pequeño se distingue
+     por peso o color, no por bajar de 12). */
+  --fs-xs: 12px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-base: 14px;
+  --fs-lg: 16px;
+  --fs-xl: 18px;
+
+  /* Radios y espaciado */
+  --r-xs: 5px;
+  --r-sm: 7px;
+  --r-md: 9px;
+  --r-lg: 12px;
+  --r-xl: 16px;
+  --r-full: 999px;
+
+  --panel-w: 340px;
+
+  /* Movimiento */
+  --ease: cubic-bezier(.2, .7, .2, 1);
+  --t-fast: .12s;
+  --t: .18s;
+  --t-slow: .28s;
+  --t-slide: .22s; /* indicador de pestañas deslizante: se usa a cada rato, por debajo de 300 ms */
+  --ease-out: cubic-bezier(.16, 1, .3, 1);
+  --ease-spring: cubic-bezier(.34, 1.4, .64, 1); /* leve rebote: solo para cosas pequeñas */
+
+  /* Marca: cada tema trae la suya (themes.ts); estos son los del oscuro previo al JS. */
+  --brand-1: #e6e6e6;
+  --brand-2: #a8a8a8;
+}
+
+/* ---------------------------------------------------------------- Oscuro */
+:root {
+  color-scheme: dark;
+
+  --bg: #0b0b0b;
+  --bg-canvas: #080808;
+  --surface: #141414;
+  --surface-2: #1b1b1b;
+  --surface-3: #232323;
+  --hover: rgba(255, 255, 255, .05);
+  --active: rgba(255, 255, 255, .08);
+
+  --border: #262626;
+  --border-strong: #383838;
+  --divider: rgba(255, 255, 255, .06);
+
+  --text: #ececec;
+  --text-2: #b8b8b8;
+  --muted: #8c8c8c;
+
+  --accent: #e6e6e6;
+  --accent-hover: #ffffff;
+  --accent-fg: #0b0b0b;
+  --accent-soft: rgba(230, 230, 230, .14);
+  --accent-ring: rgba(230, 230, 230, .4);
+  --accent-2: #d3d3d3;
+  --focus-ring: #e6e6e6;
+  --glint: rgba(255, 255, 255, .36);
+
+  --success: #6cbf8a;
+  --success-soft: rgba(108, 191, 138, .12);
+  --warning: #d6b25e;
+  --warning-soft: rgba(214, 178, 94, .12);
+  --warning-border: rgba(214, 178, 94, .3);
+  --danger: #e07b7b;
+  --danger-soft: rgba(224, 123, 123, .1);
+  --danger-border: rgba(224, 123, 123, .3);
+
+  --track: #3a3a3a;
+  --thumb: #ffffff;
+
+  --grid: rgba(255, 255, 255, .035);
+  --canvas-glow: rgba(230, 230, 230, .07);
+  --monitor-bg: linear-gradient(165deg, #232323 0%, #1b1b1b 100%);
+  --monitor-border: #404040;
+  --monitor-gloss: rgba(255, 255, 255, .05);
+  --mirror-bg: linear-gradient(165deg, rgba(230, 230, 230, .2), rgba(168, 168, 168, .14));
+
+  --code-bg: #080808;
+  --backdrop: rgba(8, 8, 8, .66);
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .4);
+  --shadow-md: 0 6px 18px rgba(0, 0, 0, .35);
+  --shadow-lg: 0 24px 60px rgba(0, 0, 0, .55);
+}
+
+/* Fundido al cambiar de tema (sustituye a View Transitions, que abortan WebKitGTK): un velo
+   con el fondo del tema anterior (lo pone src/lib/motion.ts, que fija su color y su duración)
+   que se desvanece sobre el nuevo. Solo se anima su opacidad: la GPU lo compone sin
+   recalcular ni repintar la página. Transicionar los colores de cada nodo congelaba la
+   interfaz casi un segundo. En reposo, y con movimiento reducido, queda invisible. */
+.theme-veil {
+  position: fixed; inset: 0; z-index: 2147483647; pointer-events: none;
+  opacity: 0;
+  animation: theme-veil 240ms var(--ease-out);
+}
+@keyframes theme-veil { from { opacity: .6; } }
+/* Bajo el velo los colores cambian en seco: sin esto, el cuerpo, los botones y los campos (que
+   transicionan sus colores al pasar el ratón) lanzaban cientos de transiciones en el hilo
+   principal. Solo esas etiquetas y no `*`: quitar la clase obliga a recalcular lo que nombre. */
+html.theme-swap :is(body, button, input, select, span) { transition: none !important; }

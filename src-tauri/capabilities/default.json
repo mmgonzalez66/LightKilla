@@ -1,0 +1,21 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Lo que puede hacer la ventana principal",
+  "windows": ["main"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-get-state",
+    "allow-apply-looks",
+    "allow-read-ram",
+    "allow-rename-light",
+    "allow-hide-light",
+    "allow-open-driver-site",
+    "allow-get-update",
+    "allow-check-update",
+    "allow-install-update",
+    "allow-set-auto-update",
+    "allow-restart-app"
+  ]
+}
