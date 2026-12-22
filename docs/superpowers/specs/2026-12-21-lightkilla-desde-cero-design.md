@@ -197,7 +197,8 @@ hacen una cosa y se cierran. La app nunca se eleva. Los dos son el mismo `lightk
 - Permisos: `D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWRPLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)`. Son los de serie de
   Windows más uno: quien ha iniciado sesión en el PC puede iniciarlos. No puede cambiarlos, pararlos ni borrarlos.
 - La tarea programada: `D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;BU)(A;;FR;;;OW)`. Control total para el sistema y los administradores, y lectura para los
-  usuarios. No hereda permisos, y si otro programa ya había creado una con ese nombre tampoco puede volver a cambiarla.
+  usuarios. No hereda permisos. Al instalar siempre se quita la que haya y se crea otra: si
+  solo se cambiara, Windows dejaría los permisos de quien la creó antes con ese nombre **[comprobado en GitHub]**.
 - **Contrapartida:** cualquier programa del usuario puede cambiar las luces de la RAM, tener ocupado su servicio para que LightKilla no las
   cambie mientras tanto, adelantar o frenar una actualización firmada, y apagar o encender las automáticas. Nada más.
 - Código de salida: 0 hecho (la RAM sale con 0 siempre que hay informe, aunque lo que cuente sea un fallo); 1 no se ha podido, con el motivo en el resultado

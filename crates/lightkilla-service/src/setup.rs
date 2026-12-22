@@ -16,7 +16,7 @@ use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
 };
 use windows::Win32::System::TaskScheduler::{
-    ITaskFolder, ITaskService, TASK_CREATE_OR_UPDATE, TASK_CREATION, TASK_LOGON_SERVICE_ACCOUNT,
+    ITaskFolder, ITaskService, TASK_CREATE, TASK_CREATION, TASK_LOGON_SERVICE_ACCOUNT,
     TaskScheduler,
 };
 use windows::Win32::System::Variant::VARIANT;
@@ -74,8 +74,8 @@ const PERMISSIONS: &str = "D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRS
 const TASK: &str = "LightKilla - actualizaciones";
 const TASK_XML: &str = include_str!("tarea.xml");
 /// Los permisos de la tarea: el sistema y los administradores pueden todo, y los usuarios (`BU`), solo
-/// verla. Si otro programa creó antes una con ese nombre, sin decirle estos se quedaría con los suyos.
-/// Por eso tampoco hereda los de la carpeta (`P`) y su dueño (`OW`) no puede volver a cambiarlos.
+/// verla. No hereda los de la carpeta (`P`) y su dueño (`OW`) no puede volver a cambiarlos. Windows solo
+/// los pone al crearla: ver [`renew_task`].
 const TASK_PERMISSIONS: &str = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;BU)(A;;FR;;;OW)";
 /// Lo que contesta Windows si la tarea no existe.
 const NO_TASK: u32 = 0x8007_0002;
@@ -92,7 +92,8 @@ trait Outside {
     /// Pide borrarlo: Windows lo hace cuando se para y ningún programa lo tiene abierto.
     fn delete_service(&self, name: &str) -> Result<(), u32>;
     fn has_service(&self, name: &str) -> bool;
-    fn set_task(&self) -> Result<(), u32>;
+    /// La crea. Falla si ya hay una con ese nombre.
+    fn create_task(&self) -> Result<(), u32>;
     fn delete_task(&self) -> Result<(), u32>;
     /// Cuánto se lleva trabajando.
     fn elapsed(&self) -> Duration;
@@ -138,7 +139,7 @@ fn set_up(outside: &impl Outside, exe: &Path) -> Vec<String> {
             )),
         }
     }
-    if let Err(code) = outside.set_task() {
+    if let Err(code) = renew_task(outside) {
         problems.push(format!(
             "No se ha podido registrar la tarea programada (error {code:#x})."
         ));
@@ -169,6 +170,15 @@ fn set_service(outside: &impl Outside, entry: &Entry, exe: &Path) -> Result<(), 
             Err(ERROR_SERVICE_MARKED_FOR_DELETE) if outside.elapsed() < LIMIT => outside.wait(POLL),
             set => return set,
         }
+    }
+}
+
+/// Quita la que haya y crea otra. Si solo se cambiara, Windows dejaría los permisos que tenía, y quien se
+/// hubiera adelantado a crearla con ese nombre podría seguir cambiándola.
+fn renew_task(outside: &impl Outside) -> Result<(), u32> {
+    match outside.delete_task() {
+        Ok(()) | Err(NO_TASK) => outside.create_task(),
+        failed => failed,
     }
 }
 
@@ -255,8 +265,8 @@ impl Outside for Windows {
         !matches!(opened, Err(ERROR_SERVICE_DOES_NOT_EXIST))
     }
 
-    fn set_task(&self) -> Result<(), u32> {
-        give_task(TASK_XML, TASK_CREATE_OR_UPDATE)
+    fn create_task(&self) -> Result<(), u32> {
+        give_task(TASK_XML, TASK_CREATE)
     }
 
     fn delete_task(&self) -> Result<(), u32> {
@@ -599,7 +609,7 @@ mod tests {
             lingering.any(|&(service, until)| service == name && now < until)
         }
 
-        fn set_task(&self) -> Result<(), u32> {
+        fn create_task(&self) -> Result<(), u32> {
             self.answer("poner la tarea".into())
         }
 
@@ -618,9 +628,10 @@ mod tests {
     }
 
     const NOTHING: [&str; 0] = [];
-    const SET: [&str; 3] = [
+    const SET: [&str; 4] = [
         "poner LightKillaRam",
         "poner LightKillaActualizar",
+        "quitar la tarea",
         "poner la tarea",
     ];
     const CLEARED: [&str; 3] = [
@@ -671,6 +682,20 @@ mod tests {
         assert_eq!(set_up_in(&folder, &fake), expected);
         assert_eq!(fake.asked.take(), SET);
         assert_eq!(fake.elapsed(), Duration::ZERO);
+    }
+
+    /// Los permisos de la tarea solo valen si la crea LightKilla.
+    #[test]
+    fn registrar_no_aprovecha_una_tarea_que_ya_estaba() {
+        let folder = Folder::new("registrar-tarea");
+        let fake = Fake::failing(&[("quitar la tarea", NO_TASK, ALWAYS)]);
+        assert_eq!(set_up_in(&folder, &fake), NOTHING);
+        assert_eq!(fake.asked.take(), SET);
+        // Si no se puede quitar, no se deja como si fuera la suya.
+        let fake = Fake::failing(&[("quitar la tarea", 0x8007_0005, ALWAYS)]);
+        let expected = ["No se ha podido registrar la tarea programada (error 0x80070005)."];
+        assert_eq!(set_up_in(&folder, &fake), expected);
+        assert_eq!(fake.asked.take(), SET[..3]);
     }
 
     #[test]
