@@ -47,14 +47,15 @@ eq(compareVersions("v1.0.0", "1.0.0"), 0, "prefijo v");
 eq(compareVersions("0.2.1", "0.3.0"), -1, "0.2.1 < 0.3.0");
 eq(compareVersions("x", "0.0.0"), 0, "basura = 0.0.0");
 
-// El de verdad: rehecho a partir de lo leído tiene que decir lo mismo, sin perder ni una línea.
+// El de verdad: rehecho a partir de lo leído tiene que decir lo mismo, sin perder ni una línea. Lo que haya
+// encima sin publicar no se enseña.
 const md = read("CHANGELOG.md");
 const real = parseChangelog(md);
 const rebuilt = real.flatMap((e) => [
   `## [${e.version}] - ${e.date}`,
   ...e.sections.flatMap((s) => [`### ${s.title}`, ...s.items.map((i) => `- ${i}`)]),
 ]);
-const written = md.slice(md.search(/^## /m)).replace(/\r?\n[ \t]+(?=\S)/g, " ").split(/\r?\n/).filter((l) => l.trim());
+const written = md.slice(md.search(/^## \[\d/m)).replace(/\r?\n[ \t]+(?=\S)/g, " ").split(/\r?\n/).filter((l) => l.trim());
 eq(rebuilt, written, "CHANGELOG real: se lee entero");
 eq(compareVersions(real[0].version, JSON.parse(read("package.json")).version) >= 0, true, "CHANGELOG real: la primera versión es la de package.json o mayor");
 
