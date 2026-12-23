@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use lightkilla_core::ram::{
-    BRIGHTNESS_STEP, RAM_EFFECTS, RamCause, RamEffect, RamRequest, SPEED_STEP, ram_effect,
+    BRIGHTNESS_STEP, MIXED, RAM_EFFECTS, RamCause, RamEffect, RamRequest, SPEED_STEP, ram_effect,
     ram_light,
 };
 use lightkilla_core::settings::RamModule;
@@ -264,22 +264,34 @@ fn split_color(raw: Rgb, uses_color: bool) -> (Rgb, u8) {
     (raw.vivid(), percent as u8)
 }
 
-fn read_look(bus: &mut dyn Smbus, a: RamAddr) -> Result<Look, BusError> {
+fn read_look(bus: &mut dyn Smbus, a: RamAddr, leds: LedCount) -> Result<Look, BusError> {
     let mut read = |register: Register| read_register(bus, a, register.number());
     let direct = read(Register::Direct)? != 0;
     let mode = read(Register::Mode)?;
     let speed = read(Register::Speed)?;
-    let first = Led(0);
-    let raw = Rgb {
-        r: read(Register::Color(first, Part::Red))?,
-        g: read(Register::Color(first, Part::Green))?,
-        b: read(Register::Color(first, Part::Blue))?,
+    let mut color_of = |led| {
+        Ok(Rgb {
+            r: read(Register::Color(led, Part::Red))?,
+            g: read(Register::Color(led, Part::Green))?,
+            b: read(Register::Color(led, Part::Blue))?,
+        })
     };
+    let raw = color_of(Led(0))?;
     // En modo directo manda otro programa: el efecto no es el del registro de modo.
     let effect = RAM_EFFECTS.iter().find(|e| !direct && e.mode == mode);
     let (color, brightness) = split_color(raw, effect.is_some_and(|e| e.color));
+    let mut id = effect.map_or_else(|| format!("fx-{mode}"), |e| e.id.into());
+    // Solo en «Fijo»: en los demás no está comprobado que el módulo no toque esos registros.
+    if id == "static" {
+        for led in leds.leds().skip(1) {
+            if color_of(led)? != raw {
+                id = MIXED.into();
+                break;
+            }
+        }
+    }
     Ok(Look {
-        effect: effect.map_or_else(|| format!("fx-{mode}"), |e| e.id.into()),
+        effect: id,
         color,
         brightness,
         speed: SLOWEST.saturating_sub(speed) * SPEED_STEP,
@@ -383,10 +395,10 @@ fn read_all(
         if !answers(bus, a)? {
             continue;
         }
-        if identify(bus, a)?.is_some() {
+        if let Some(leds) = identify(bus, a)? {
             done.push(RamModule {
                 module: a.0,
-                look: read_look(bus, a)?,
+                look: read_look(bus, a, leds)?,
             });
         } else {
             strangers = true;

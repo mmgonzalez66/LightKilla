@@ -19,6 +19,9 @@ pub const RAM_ADDRESSES: RangeInclusive<u8> = 0x70..=0x77;
 pub const BRIGHTNESS_STEP: u8 = 10;
 pub const SPEED_STEP: u8 = 25;
 
+/// Un módulo en «Fijo» al que otro programa ha puesto un color distinto en cada LED.
+pub const MIXED: &str = "fx-mixed";
+
 /// Efecto de los módulos ENE.
 #[derive(Debug)]
 pub struct RamEffect {
@@ -200,7 +203,10 @@ pub fn ram_light(m: &RamModule) -> LightState {
     if let Some(number) = m.look.effect.strip_prefix("fx-") {
         effects.push(Effect {
             id: m.look.effect.clone(),
-            name: format!("Efecto n.º {number}"),
+            name: match m.look.effect.as_str() {
+                MIXED => "Varios colores".into(),
+                _ => format!("Efecto n.º {number}"),
+            },
             color: false,
             brightness: false,
             speed: false,

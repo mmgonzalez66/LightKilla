@@ -568,15 +568,17 @@ fn lectura_deduce_brillo_y_color() {
         g: 128,
         b: 0,
     };
-    let half = [(0x8160, 0x80), (0x8161, 0x00), (0x8162, 0x40)];
+    let both =
+        |[r, b, g]: [u8; 3]| -> Vec<(u16, u8)> { (0x8160..).zip([r, b, g, r, b, g]).collect() };
+    let half = both([0x80, 0x00, 0x40]);
     assert_eq!(look_of(&half), wish(0x71, "static", orange, 50, 100));
-    let dim = [(0x8160, 0x03), (0x8161, 0x00), (0x8162, 0x00)];
+    let dim = both([0x03, 0x00, 0x00]);
     assert_eq!(look_of(&dim), wish(0x71, "static", RED, 10, 100));
 }
 
 #[test]
 fn lectura_de_un_modulo_a_oscuras() {
-    let black = [(0x8160, 0), (0x8161, 0), (0x8162, 0)];
+    let black: Vec<(u16, u8)> = (0x8160..0x8166).map(|register| (register, 0)).collect();
     let off = [&black[..], &[(0x8021, 0)]].concat();
     assert_eq!(look_of(&off), wish(0x71, OFF, Rgb::WHITE, 100, 100));
     // Encendido en negro: el brillo mínimo, para que cualquier cambio se note.
@@ -592,6 +594,27 @@ fn lectura_de_la_velocidad() {
             ("rainbow", speed)
         );
     }
+}
+
+/// Si contara como el color del primero, pedir ese color no cambiaría nada.
+#[test]
+fn varios_colores_no_son_el_del_primer_led() {
+    let mixed = [(0x8163, 0), (0x8164, 255)];
+    let mut bus = FakeBus::new(vec![Module::new(1, 0x71).with(&mixed)]);
+    let read = bus.read().1.remove(0);
+    assert_eq!(read, wish(0x71, "fx-mixed", RED, 100, 100));
+    let light = ram_light(&read);
+    assert_eq!(light.effects.last().unwrap().name, "Varios colores");
+    assert_eq!(light.fit(&read.look), Ok(read.look.clone()));
+
+    assert_eq!(bus.set(&[red(0x71)]).0, RamCause::Ok);
+    assert_eq!(bus.modules[0].colors(2), [255, 0, 0, 255, 0, 0]);
+    assert_eq!(bus.read(), (RamCause::Ok, vec![red(0x71)]));
+
+    // El tercer LED no existe, y en los demás efectos se mira solo el primero.
+    assert_eq!(look_of(&[(0x8166, 0)]), red(0x71));
+    let breathing = look_of(&[&mixed[..], &[(0x8021, 2)]].concat());
+    assert_eq!(breathing, wish(0x71, "breathing", RED, 100, 100));
 }
 
 #[test]
