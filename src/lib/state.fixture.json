@@ -482,7 +482,7 @@
       ],
       "brightnessStep": 10,
       "speedStep": 50,
-      "maxLength": 200,
+      "maxLength": 240,
       "look": {
         "effect": "off",
         "color": "#ffffff",

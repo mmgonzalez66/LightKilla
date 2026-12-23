@@ -166,8 +166,33 @@ fn las_jrgb_solo_ofrecen_efectos_simples() {
             .map(|&(_, id, color, speed, _)| (id, color, id != "factory", speed))
             .collect();
         assert_eq!(got, want, "{key}");
-        assert_eq!(state.max_length, if argb { 200 } else { 0 });
+        let max = match key {
+            "jargb1" => 200,
+            "jargb2" => 240,
+            _ => 0,
+        };
+        assert_eq!(state.max_length, max, "{key}");
         assert_eq!((state.brightness_step, state.speed_step), (10, 50));
+    }
+}
+
+/// Otro programa puede haber puesto más de los que se ofrecen.
+#[test]
+fn el_numero_de_led_que_ya_habia_no_se_recorta() {
+    for (key, at) in [("jargb1", 31), ("jargb2", 42)] {
+        for leds in [240, 250] {
+            let board = FakeBoard::new(ON);
+            board.state().report[at + 10] = leds;
+            let mut msi = board.open();
+            let light = find(&msi.read().unwrap(), key).clone();
+            assert_eq!((light.look.length, light.max_length), (leds, leds), "{key}");
+            let green = Look {
+                length: light.look.length,
+                ..look("static", (0, 255, 0))
+            };
+            msi.apply(&[change(key, green)]).unwrap();
+            assert_eq!(board.state().report[at + 10], leds, "{key}");
+        }
     }
 }
 

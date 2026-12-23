@@ -12,7 +12,6 @@ const LEN: usize = 185;
 const SAVE: usize = 184;
 const OLDEST_MODEL: u16 = 0x7D03;
 const COMMON: usize = 74;
-const MAX_LEDS: u8 = 200;
 
 const DARK: [u8; 10] = [1, 0, 0, 0, 0x20, 0, 0, 0, 0, 0];
 const DARK_LEDS: u8 = 0x78;
@@ -26,14 +25,15 @@ struct Zone {
     at: usize,
     /// Direccionable (5 V): tiene número de LED y todos los efectos.
     argb: bool,
+    max_leds: u8,
 }
 
 #[rustfmt::skip]
 const ZONES: [Zone; 4] = [
-    Zone { key: "jrgb1", name: "JRGB1", at: 1, argb: false },
-    Zone { key: "jrgb2", name: "JRGB2", at: 134, argb: false },
-    Zone { key: "jargb1", name: "JARGB 1", at: 31, argb: true },
-    Zone { key: "jargb2", name: "JARGB 2", at: 42, argb: true },
+    Zone { key: "jrgb1", name: "JRGB1", at: 1, argb: false, max_leds: 0 },
+    Zone { key: "jrgb2", name: "JRGB2", at: 134, argb: false, max_leds: 0 },
+    Zone { key: "jargb1", name: "JARGB 1", at: 31, argb: true, max_leds: 200 },
+    Zone { key: "jargb2", name: "JARGB 2", at: 42, argb: true, max_leds: 240 },
 ];
 
 struct Mode {
@@ -151,7 +151,8 @@ fn state(report: &Report, zone: &Zone) -> LightState {
         effects,
         brightness_step: 10,
         speed_step: 50,
-        max_length: if zone.argb { MAX_LEDS } else { 0 },
+        // Si otro programa ha puesto más, no se recorta.
+        max_length: zone.max_leds.max(look.length),
         look,
     }
 }
