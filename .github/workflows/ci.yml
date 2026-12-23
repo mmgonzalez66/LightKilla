@@ -82,3 +82,40 @@ jobs:
           path: ${{ runner.temp }}/instalador
           if-no-files-found: error
           retention-days: 5
+
+  # El trabajo de arriba actualiza a otra versión de este mismo commit. Aquí la nueva se pone encima de la última
+  # publicada, como en los PC que ya tienen LightKilla. Una vez publicada les llega en pocos minutos: si falla, hay
+  # que saberlo antes.
+  encima:
+    needs: instalador
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Traer la última publicada
+        id: publicada
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          published="$(gh api --paginate "repos/{owner}/{repo}/releases" \
+            --jq '.[] | select(.draft or .prerelease | not).tag_name' | sort -V | tail -n 1)"
+          if [[ -z "$published" ]]; then
+            echo "::notice::Todavía no hay ninguna versión publicada: no hay nada que probar."
+            exit 0
+          fi
+          gh release download "$published" --dir "$RUNNER_TEMP/publicada" \
+            --pattern "LightKilla_${published#v}_x64-setup.exe"
+          echo "version=$published" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.publicada.outputs.version
+        with:
+          name: instalador
+          path: ${{ runner.temp }}/instalador
+      - name: Instalarla, ponerle encima la nueva y desinstalar
+        if: steps.publicada.outputs.version
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prueba-instalador.ps1 \
+            -Instalador "$RUNNER_TEMP"/publicada/*.exe -Nuevo "$RUNNER_TEMP"/instalador/*.exe -SoloEncima

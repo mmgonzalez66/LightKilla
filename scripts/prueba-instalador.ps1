@@ -1,11 +1,15 @@
 ﻿# Prueba el instalador de verdad: instala LightKilla, usa sus servicios, la actualiza con la app abierta y la
-# desinstala. Con `-Publicada`, instala una versión anterior y espera a que se ponga sola la última publicada.
+# desinstala. Con `-SoloEncima`, instala una versión ya publicada, le pone encima la nueva y desinstala. Con
+# `-Publicada`, instala una versión anterior y espera a que se ponga sola la última publicada.
 # Solo para una máquina de usar y tirar, como las de GitHub: crea servicios, tareas y un usuario.
-# Uso: powershell -File scripts/prueba-instalador.ps1 -Instalador <exe> [-Nuevo <exe> | -Publicada <versión>]
+# Uso: powershell -File scripts/prueba-instalador.ps1 -Instalador <exe>
+#   [-Nuevo <exe> [-SoloEncima] | -Publicada <versión>]
 param(
     [Parameter(Mandatory)] [string]$Instalador,
     # La versión a la que se actualiza. Si no se da, vuelve a ser la misma.
     [string]$Nuevo = $Instalador,
+    # `-Instalador` es de otra versión: cómo deja el PC solo se comprueba con la nueva.
+    [switch]$SoloEncima,
     # El número de la última publicada en GitHub: 1.2.3.
     [string]$Publicada
 )
@@ -74,7 +78,7 @@ function Get-Outcome([string]$name) {
 # servicio puede estar trabajando todavía, por ella o por la app, que también lo usa por su cuenta.
 function Disable-UpdateTask {
     Disable-ScheduledTask -TaskPath '\' -TaskName $task | Out-Null
-    Wait-For 'la tarea se desactiva y el servicio está libre' 90 { (Get-Outcome LightKillaActualizar) -like 'Stopped *' }
+    Wait-For 'el servicio está libre' 90 { (Get-Outcome LightKillaActualizar) -like 'Stopped *' }
 }
 
 function Enable-UpdateTask { Enable-ScheduledTask -TaskPath '\' -TaskName $task | Out-Null }
@@ -172,6 +176,12 @@ function Test-AsUser([string]$what, [string[]]$expected) {
     Assert-Equal $what ((Get-Content $results) -join "`n") ($expected -join "`n")
 }
 
+function Uninstall-App {
+    # Sigue desde una copia suya en otra carpeta: hay que esperar a que desaparezca todo.
+    Start-Process "$folder\uninstall.exe" -ArgumentList '/S'
+    Wait-For 'no queda nada' 120 { -not (Get-Leftovers) }
+}
+
 # Todo lo que podría quedar de LightKilla en Windows.
 function Get-Leftovers {
     $places = $folder, $uninstallKey, "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\LightKilla.lnk",
@@ -190,6 +200,25 @@ function Show-State {
     Get-Content $status -Raw -Encoding UTF8 -ErrorAction SilentlyContinue | Write-Host
 }
 
+# Lo que se encontrará la nueva en los PC que ya tienen LightKilla: los archivos, los servicios y la tarea de otra.
+function Test-OverPublished {
+    Write-Host '--- Instalar la versión publicada'
+    Install-App
+    Assert-Equal 'la versión de la app' (Get-Version $app) (Get-Version $Instalador)
+    # Así deja escrito su estado, y la nueva tiene que entenderlo.
+    Start-UpdateTask
+
+    Write-Host '--- Ponerle encima la nueva'
+    Assert-Equal 'el instalador acaba bien' (Update-App) 0
+    Assert-Installed (Get-Version $Nuevo)
+    # Si la nueva no pudiera mirar qué hay publicado, tampoco recibiría la que lo arreglara.
+    Start-UpdateTask
+    Assert-Equal 'ha podido mirar qué hay publicado' (Get-UpdateError) ''
+
+    Write-Host '--- Desinstalar'
+    Uninstall-App
+}
+
 # Como en el PC de cualquiera: aquí solo se inicia la tarea, y la versión nueva la pone el servicio.
 function Test-Published {
     Write-Host '--- Instalar la versión anterior'
@@ -197,8 +226,8 @@ function Test-Published {
     Assert-Equal 'la versión de la app' (Get-Version $app) (Get-Version $Instalador)
 
     Write-Host "--- Esperar a que se ponga sola la $Publicada"
-    # GitHub puede tardar un poco en darla como la última.
-    Wait-For "la $Publicada se ha puesto sola" 600 {
+    # GitHub puede tardar un poco en darla como la última y, si un intento falla, el siguiente es al cuarto de hora.
+    Wait-For "la $Publicada se ha puesto sola" 1200 {
         Start-UpdateTask
         $done = (Get-Version $app) -eq $Publicada
         if (-not $done) { Start-Sleep -Seconds 15 }
@@ -216,8 +245,8 @@ if (Get-Leftovers) { throw 'En este PC ya hay una LightKilla: no se toca.' }
 $Instalador = (Resolve-Path $Instalador).ProviderPath
 $Nuevo = (Resolve-Path $Nuevo).ProviderPath
 
-if ($Publicada) {
-    try { Test-Published } catch { Show-State; throw }
+if ($SoloEncima -or $Publicada) {
+    try { if ($SoloEncima) { Test-OverPublished } else { Test-Published } } catch { Show-State; throw }
     Write-Host 'Todo bien.'
     exit 0
 }
@@ -305,9 +334,7 @@ try {
     # Como si una versión anterior llevara otra licencia: el desinstalador no la conoce.
     New-Item "$folder\LICENSES\De-otra-version-1.0\viejo.txt" -Force | Out-Null
     $opened = Open-App
-    # Sigue desde una copia suya en otra carpeta: hay que esperar a que desaparezca todo.
-    Start-Process "$folder\uninstall.exe" -ArgumentList '/S'
-    Wait-For 'no queda nada' 120 { -not (Get-Leftovers) }
+    Uninstall-App
 }
 catch {
     Show-State
