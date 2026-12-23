@@ -383,6 +383,8 @@ impl<H: Hardware> Engine<H> {
     pub fn get_state(&self) -> State {
         let mut memory = self.memory();
         let visit = self.visit(&mut memory, BTreeMap::new());
+        // Lo que deja de constar como guardado no puede volver al abrir la app otra vez.
+        let _ = memory.save();
         self.state(&memory, visit.devices, &visit.problems)
     }
 

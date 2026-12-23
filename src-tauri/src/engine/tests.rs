@@ -2230,9 +2230,11 @@ fn lo_leido_en_la_placa_no_cuenta_como_guardado() {
     engine = board.engine(&data);
     assert_eq!(put_out(&engine), 0);
 
-    // Otro programa la enciende y la vuelve a apagar: puede haber guardado solo lo primero.
+    // Otro programa la enciende y la vuelve a apagar: puede haber guardado solo lo primero. La app se
+    // cierra entre una cosa y otra sin haber cambiado nada.
     for color in [255, 0] {
         board.memories().now[2] = color;
+        engine = board.engine(&data);
         engine.get_state();
     }
     assert_eq!(put_out(&engine), 2);
