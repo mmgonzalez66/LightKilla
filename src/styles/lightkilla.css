@@ -176,10 +176,12 @@ button[aria-busy="true"] { display: inline-flex; align-items: center; justify-co
 /* Sin luces no hay panel al lado: los avisos van en el centro de la ventana. */
 .content:not(:has(.panel)) ~ .toasts { left: 50%; }
 /* Con un diálogo abierto, a la izquierda y sin llegar a su botón de cerrar, que en la ventana más
-   pequeña queda justo debajo. */
+   pequeña queda justo debajo. Donde no hay aviso, el clic es para el fondo del diálogo. */
 :root:has(.dlg-backdrop) .app .toasts {
   left: 24px; right: 112px; width: auto; max-width: none; transform: none; translate: none; align-items: flex-start;
+  pointer-events: none;
 }
+:root:has(.dlg-backdrop) .app .toasts > .toast:not(.out) { pointer-events: auto; }
 /* Los textos sobre su propio tinte no llegaban a 4,5:1 en los temas claros: van sobre liso. */
 .error, .warn, .toast.error { background: var(--surface); }
 .chip-off, .canvas-empty { color: var(--text-2); }
