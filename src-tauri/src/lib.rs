@@ -183,7 +183,7 @@ fn watch_devices(app: &AppHandle) {
     });
 }
 
-/// Avisa a la interfaz cuando se instala una versión más nueva, sin sondeos.
+/// Avisa a la interfaz cuando se publica o se instala una versión más nueva, sin sondeos.
 fn watch_updates(app: &AppHandle) {
     let app = app.clone();
     thread::spawn(move || {

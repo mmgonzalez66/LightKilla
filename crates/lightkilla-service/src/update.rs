@@ -412,34 +412,47 @@ impl<T: Outside> Updater<T> {
         if !idle {
             return Err(BUSY.into());
         }
-        let version = release.version;
-        let tried = tries(&status.attempts, version);
-        let installer = self.download(version).inspect_err(|error| {
-            // También cuenta: si no, una descarga que se corta siempre se repetiría cada pocos minutos.
-            status.attempts = Attempts {
-                version: version.to_string(),
-                count: tried + 1,
-                last: now(),
-                error: error.clone(),
-                from: self.current.to_string(),
-                app: status.attempts.app.take(),
-            };
+        // Lo que falle a partir de aquí cuenta como intento, también la descarga: son varios megas y, sin
+        // apuntarlo, se repetiría cada pocos minutos.
+        self.note(status)?;
+        let installer = self.download(release.version).inspect_err(|error| {
+            status.attempts = self.attempt(release.version, error.clone(), &mut status.attempts);
         })?;
-        let updated = self.replace(&installer, release, service, tried, status);
+        let updated = self.replace(&installer, release, service, status);
         // Si sigue en marcha no se deja: se borrará la próxima vez.
         let _ = fs::remove_file(&installer);
         updated
     }
 
+    /// Apunta cómo va todo, para que se sepa aunque esto se corte.
+    fn note(&self, status: &UpdateStatus) -> Result<(), String> {
+        write_status(&self.downloads(), status).map_err(|error| {
+            format!(
+                "No se ha podido escribir {STATUS_FILE} y no se ha instalado nada: {error}. Vuelve a \
+                 intentarlo más tarde."
+            )
+        })
+    }
+
+    /// Un intento más de instalar esa versión, que empieza ahora. `before` son los que van.
+    fn attempt(&self, version: Version, error: String, before: &mut Attempts) -> Attempts {
+        Attempts {
+            version: version.to_string(),
+            count: tries(before, version) + 1,
+            last: now(),
+            error,
+            from: self.current.to_string(),
+            app: before.app.take(),
+        }
+    }
+
     /// Cambia los programas por los de la versión descargada, si nadie se ha adelantado a mano.
-    /// `service` es la huella del servicio que había antes de descargarla, y `tried`, los intentos
-    /// que van.
+    /// `service` es la huella del servicio que había antes de descargarla.
     fn replace(
         &self,
         installer: &Path,
         release: &Release,
         service: &io::Result<Option<String>>,
-        tried: u32,
         status: &mut UpdateStatus,
     ) -> Result<(), String> {
         let version = release.version;
@@ -453,16 +466,10 @@ impl<T: Outside> Updater<T> {
             return Ok(());
         }
 
-        let mut attempts = Attempts {
-            version: version.to_string(),
-            count: tried + 1,
-            last: now(),
-            error: format!(
-                "La instalación de la versión {version} se cortó antes de acabar. Vuelve a intentarlo."
-            ),
-            from: self.current.to_string(),
-            app: status.attempts.app.take(),
-        };
+        let error = format!(
+            "La instalación de la versión {version} se cortó antes de acabar. Vuelve a intentarlo."
+        );
+        let mut attempts = self.attempt(version, error, &mut status.attempts);
         let before = self.programs().map(|[service, app]| {
             // Si la app de otro intento todavía no ha podido volver, la de antes sigue siendo ella.
             attempts.app = attempts.app.take().or(app);
@@ -472,13 +479,7 @@ impl<T: Outside> Updater<T> {
         // La app puede leerlo mientras tanto, y todavía no ha fallado nada.
         status.error = None;
         // Se apunta antes de ejecutarlo: si se corta, cuenta igual y se sabe qué app debe volver.
-        let noted = write_status(&self.downloads(), status).map_err(|error| {
-            format!(
-                "No se ha podido escribir {STATUS_FILE} y no se ha instalado nada: {error}. Vuelve a \
-                 intentarlo más tarde."
-            )
-        });
-
+        let noted = self.note(status);
         let installed = noted.and(before).and_then(|before| match &turn {
             Ok(_) => self.install(installer, release, &before),
             Err(error) => Err(not_opened(version, error)),
@@ -1851,7 +1852,7 @@ mod tests {
         }
     }
 
-    /// Queda así si se corta la vuelta atrás. Darla por mala la repetiría cada seis horas.
+    /// Queda así si se corta la vuelta atrás. Darla por mala la repetiría una y otra vez.
     #[test]
     fn si_la_app_ya_era_la_nueva_tambien_se_instala() {
         let scene = Scene::new("app-nueva");
@@ -2477,7 +2478,7 @@ mod tests {
         assert_eq!(scene.programs(), NEW);
     }
 
-    /// Puede quitarla un antivirus. Cuenta como intento: si no, se descargaría cada seis horas.
+    /// Puede quitarla un antivirus. Cuenta como intento: si no, se descargaría cada pocos minutos.
     #[test]
     fn si_la_descarga_desaparece_lo_dice_y_cuenta() {
         let mut scene = Scene::new("desaparece");
@@ -2782,10 +2783,13 @@ mod tests {
         let held = hold(&scene.path(FOLDER).join(STATUS_FILE), READING);
         assert_eq!(scene.attend(Order::Check).0, 1);
         scene.asked();
-        // Si se cortara, la app se quedaría a medias y nadie lo sabría: no la instala.
-        assert_eq!(scene.attend(Order::Install).0, 1);
-        assert_eq!(scene.asked().len(), 3);
-        assert_eq!(scene.files(), OLD);
+        // Si se cortara, la app se quedaría a medias y nadie lo sabría: no la instala. Tampoco la descarga,
+        // porque sin apuntar los intentos se repetiría cada pocos minutos.
+        for order in [Order::Install, Order::Scheduled] {
+            assert_eq!(scene.attend(order).0, 1);
+            assert_eq!(scene.asked().len(), 2, "{order:?}");
+            assert_eq!(scene.files(), OLD);
+        }
         drop(held);
         assert_eq!(scene.attend(Order::Install).0, 0);
         assert_eq!(scene.programs(), NEW);

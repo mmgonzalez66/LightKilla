@@ -1,5 +1,5 @@
 //! Las actualizaciones. Las busca y las instala un servicio de Windows: aquí se le piden, se cuenta lo
-//! que deja dicho y se vigila si instala una versión nueva con la app abierta.
+//! que deja dicho y se vigila si sale o se instala una versión nueva con la app abierta.
 
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
@@ -530,6 +530,9 @@ mod tests {
             let expected = if last_check == 2 { LONG } else { SHORT };
             assert_eq!(told.recv_timeout(expected).is_ok(), last_check == 2);
         }
+        // Y otra vez cuando se instala.
+        folder.says(Some("0.3.0"), 4);
+        assert!(told.recv_timeout(LONG).is_ok());
     }
 
     #[test]

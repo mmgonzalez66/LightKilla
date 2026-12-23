@@ -83,9 +83,9 @@ pub struct UpdateStatus {
 #[serde(rename_all = "camelCase", default)]
 pub struct Attempts {
     pub version: String,
-    /// Cuántos van. Cuenta cada descarga completa.
+    /// Cuántos van. Cuenta cada descarga, también las que se cortan.
     pub count: u32,
-    /// Cuándo empezó el último, en segundos desde 1970.
+    /// Cuándo se apuntó el último, en segundos desde 1970.
     pub last: u64,
     /// Por qué falló el último.
     pub error: String,
