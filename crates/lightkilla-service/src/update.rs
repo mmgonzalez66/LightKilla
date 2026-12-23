@@ -53,7 +53,7 @@ const BUSY: &str =
 const APP_EXE: &str = "lightkilla.exe";
 /// Los programas que aparta el instalador.
 const PROGRAMS: [&str; 2] = [SERVICE_EXE, APP_EXE];
-/// Con ellos se insiste: un antivirus puede tener cogido alguno unos segundos.
+/// Con ellos y con lo descargado se insiste: un antivirus puede tener cogido alguno unos segundos.
 const TRIES_IN_USE: u32 = 10;
 const PAUSE_IN_USE: Duration = Duration::from_millis(500);
 
@@ -425,7 +425,7 @@ impl<T: Outside> Updater<T> {
     ) -> Result<(), String> {
         let version = release.version;
         // Se suelta al salir, cuando ya no queda nada que cambiar ni que deshacer.
-        let turn = retry(|| claim(installer));
+        let turn = retry_in_use(|| claim(installer));
         if !self.alone(installer) {
             return Err(BUSY.into());
         }
@@ -499,7 +499,7 @@ impl<T: Outside> Updater<T> {
         before: &[Option<String>; 2],
     ) -> Result<(), String> {
         let version = release.version;
-        if retry(|| sha256_of(installer)).ok().as_ref() != Some(&release.sha256) {
+        if retry_in_use(|| sha256_of(installer)).ok().as_ref() != Some(&release.sha256) {
             return Err(format!(
                 "La descarga de la versión {version} no coincide con la publicada y no se instala. \
                  Vuelve a intentarlo más tarde."
@@ -661,6 +661,17 @@ fn insist(attempt: impl Fn() -> bool) -> bool {
         thread::sleep(PAUSE_IN_USE);
     }
     false
+}
+
+/// Como [`retry`], pero insiste unos segundos. Si no existe, tampoco espera.
+fn retry_in_use<T>(attempt: impl Fn() -> io::Result<T>) -> io::Result<T> {
+    for _ in 1..TRIES_IN_USE {
+        match attempt() {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => thread::sleep(PAUSE_IN_USE),
+            result => return result,
+        }
+    }
+    attempt()
 }
 
 /// Coge el archivo: hasta que se suelte nadie puede borrarlo ni cambiarlo, pero sí ejecutarlo.
@@ -1890,6 +1901,26 @@ mod tests {
         }
     }
 
+    /// Es un `.exe` nuevo: un antivirus puede tardar más que con otros archivos.
+    #[test]
+    fn espera_a_que_suelten_el_instalador_recien_descargado() {
+        let mut scene = Scene::new("recien-descargado");
+        let downloaded = scene.path(DOWNLOADED);
+        scene.fake.meanwhile = Box::new(move |url| {
+            if url.ends_with(".exe") {
+                let held = hold(&downloaded, NOTHING);
+                thread::spawn(move || {
+                    thread::sleep(Duration::from_secs(1));
+                    drop(held);
+                });
+            }
+        });
+        let (code, status) = scene.attend(Order::Install);
+        assert_eq!((code, status.error), (0, None));
+        assert_eq!(status.attempts, Attempts::default());
+        assert_eq!(scene.programs(), NEW);
+    }
+
     /// Si se diera por malo, se desharía una instalación buena.
     #[test]
     fn espera_a_que_suelten_el_servicio_recien_copiado() {
@@ -2449,8 +2480,8 @@ mod tests {
     #[test]
     fn cada_peticion_cabe_en_lo_que_se_la_espera() {
         let check = http::REDIRECT_TIME + 2 * http::TEXT_TIME;
-        // Se insiste al mirar si se ha copiado y al volver atrás.
-        let in_use = 2 * TRIES_IN_USE * PAUSE_IN_USE;
+        // Se insiste al coger lo descargado, al leerlo, al mirar si se ha copiado y al volver atrás.
+        let in_use = 4 * TRIES_IN_USE * PAUSE_IN_USE;
         let longest = check + http::DOWNLOAD_TIME + INSTALL_TIME + in_use;
         let (second, minute) = (Duration::from_secs(1), Duration::from_secs(60));
         assert!(longest + minute <= JOB_LIMIT, "{longest:?}");
