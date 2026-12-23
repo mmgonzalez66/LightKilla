@@ -208,11 +208,12 @@ fn encode(report: &mut Report, zone: &Zone, want: &Look) {
     }
 }
 
-/// La zona común acompaña a la primera JRGB encendida.
+/// La zona común acompaña a la primera JRGB encendida. No a una en modo directo: ahí valdría para toda
+/// la placa.
 fn follow_jrgb(report: &mut Report) {
     let first = ZONES
         .iter()
-        .find(|z| !z.argb && !decode(report, z).is_off());
+        .find(|z| !z.argb && report[z.at] != DIRECT && !decode(report, z).is_off());
     let source: [u8; 10] = match first {
         Some(z) if report[z.at] == 0 => {
             report[COMMON..COMMON + 10].copy_from_slice(&FACTORY_COMMON);

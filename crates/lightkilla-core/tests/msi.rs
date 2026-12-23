@@ -369,26 +369,48 @@ fn cualquier_cambio_saca_a_la_placa_del_modo_directo() {
     let green = || look("static", (0, 255, 0));
     let dark = [1, 0, 0, 0, 0x28, 0, 0, 0, 0x81, 0];
     let all_off = ZONES.map(|(key, ..)| change(key, look(OFF, (0, 0, 0))));
-    for (changes, common) in [
-        (all_off.to_vec(), dark),
-        (vec![change("jargb1", green())], dark),
-        (
-            vec![change("jrgb2", green())],
-            [1, 0, 255, 0, 0x28, 0, 255, 0, 0x81, 0],
-        ),
-    ] {
-        let board = FakeBoard::new(&left_direct());
-        let states = board.open().apply(&changes).unwrap();
-        for (key, want) in &changes {
-            assert_eq!(find(&states, key).look.effect, want.effect, "{key}");
+    // Además de la zona común, pueden llevarlo las demás.
+    for marked in [&[][..], &[1], &[31, 42]] {
+        let mut start = left_direct();
+        for &at in marked {
+            start[at] = 0x25;
         }
-        let state = board.state();
-        assert_eq!(state.sent.len(), 2);
-        assert_eq!(state.sent[0][74..84], dark);
-        assert_eq!(state.sent[1][74..84], common);
-        // Fuera de la zona común y de lo pedido, los dos llevan lo leído.
-        let zones = |i| (74..84).contains(&i) || i == 184;
-        assert!((0..185).all(|i| zones(i) || state.sent[0][i] == left_direct()[i]));
+        for (changes, common) in [
+            (all_off.to_vec(), dark),
+            (vec![change("jargb1", green())], dark),
+            (
+                vec![change("jrgb2", green())],
+                [1, 0, 255, 0, 0x28, 0, 255, 0, 0x81, 0],
+            ),
+        ] {
+            let board = FakeBoard::new(&start);
+            let states = board.open().apply(&changes).unwrap();
+            for (key, want) in &changes {
+                assert_eq!(find(&states, key).look.effect, want.effect, "{key}");
+            }
+            let state = board.state();
+            assert_eq!(state.sent.len(), 2);
+            assert_eq!(state.sent[0][74..84], dark);
+            assert_eq!(state.sent[1][74..84], common);
+            // Fuera de la zona común y de lo pedido, los dos llevan lo leído.
+            let zones = |i| (74..84).contains(&i) || i == 184;
+            assert!((0..185).all(|i| zones(i) || state.sent[0][i] == start[i]));
+        }
+    }
+}
+
+/// En una sola JRGB no afecta a las demás luces; en la zona común, sí.
+#[test]
+fn una_jrgb_en_modo_directo_no_lo_pasa_a_la_zona_comun() {
+    let mut report = DARK.to_vec();
+    report[1] = 0x25;
+    for (effect, mode) in [("static", 1), (OFF, 1), ("breathing", 2)] {
+        let board = FakeBoard::new(&report);
+        board.state().report[134] = 2;
+        let change = change("jrgb2", look(effect, (0, 255, 0)));
+        board.open().apply(&[change]).unwrap();
+        assert_eq!(board.state().report[74], mode, "{effect}");
+        assert_eq!(board.state().report[1], 0x25, "{effect}");
     }
 }
 
