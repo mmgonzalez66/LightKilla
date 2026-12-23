@@ -8,6 +8,7 @@ export type Order = "apply" | "off" | "on" | "back";
 /** Así llama el motor a un aparato que ya no está y del que no recuerda el nombre. */
 const UNKNOWN = "Componente";
 export const NOT_BACK = "Las luces no han vuelto a como estaban";
+const NO_SEARCH = "No se han podido buscar los aparatos USB";
 
 /** Lo que hace el botón de todas las luces: las enciende si se ven todas apagadas y, si no, las apaga.
  *  Se mira cómo están de verdad, no lo que se esté editando. Con una sin guardar sigue apagando, para
@@ -32,15 +33,19 @@ export function emptyText({ unreachable, searchFailed }: State): string {
   return text ? `${text}.` : "No se ha encontrado ningún componente compatible.";
 }
 
-/** Aviso al volver a leer los componentes. */
+/** Aviso al volver a leer los componentes. La placa va primero: si falta, no es por la RAM ni por PawnIO. */
 export function rereadText(state: State): string {
   const { lights, ram, unreachable, searchFailed } = state;
-  if (ram === "driverMissing") return "Sigue faltando PawnIO";
   if (ram === "none") {
     const all = lights.length > 0 && unreachable.length === 0 && !searchFailed;
     return all ? "Componentes leídos" : emptyText(state).slice(0, -1); // los avisos van sin punto final
   }
-  const n = lights.filter((l) => l.kind === "ram").length;
+  const seen = lights.some((l) => l.kind === "board");
+  const board = searchFailed ? NO_SEARCH : (mute(unreachable) ?? (seen ? null : "No se ha encontrado ninguna placa compatible"));
+  return [board, ramText(ram, lights.filter((l) => l.kind === "ram").length)].filter((s) => s !== null).join(". ");
+}
+function ramText(ram: State["ram"], n: number): string {
+  if (ram === "driverMissing") return "Sigue faltando PawnIO";
   if (n === 0) return "No se ha encontrado ninguna luz en la memoria RAM";
   return `Memoria RAM leída: ${n} ${n === 1 ? "luz" : "luces"}`;
 }
@@ -95,8 +100,10 @@ export function outcome(kind: Order, sent: Change[], before: Light[], { state, e
     state.ram === "unread" && "Las de la RAM aún no se conocen",
     state.ram === "reading" && "Las de la RAM aún se están buscando",
     state.ram === "driverMissing" && "Las de la RAM no: falta PawnIO",
+    state.lights.some((l) => l.remembered && !failed.has(l.device)) &&
+      "Las de la RAM, según lo último que se leyó: pulsa F5 para comprobarlas",
     state.lights.some((l) => l.unsaved && !failed.has(l.device)) && "Quedan luces sin guardar",
-    state.searchFailed && "No se han podido buscar los aparatos USB",
+    state.searchFailed && NO_SEARCH,
     mute(state.unreachable.filter((name) => !failed.has(name))),
     changes(draft, state.lights).length > 0 && "Quedan otros cambios sin aplicar",
   ].filter((s) => typeof s === "string");

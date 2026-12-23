@@ -5,7 +5,9 @@ import { changes, fitLook, isOff, mergeStates, OFF, withLook } from "./lights.ts
 import { emptyText, lightsNext, type Order, outcome, rereadText, survives, withLooks } from "./orders.ts";
 import type { ApplyResult, Change, DeviceError, Light, Look, State } from "./types.ts";
 
-const state: State = JSON.parse(readFileSync(new URL("./state.fixture.json", import.meta.url), "utf8"));
+const fixture: State = JSON.parse(readFileSync(new URL("./state.fixture.json", import.meta.url), "utf8"));
+// Con la RAM ya leída: lo que solo se recuerda tiene su propia prueba.
+const state: State = { ...fixture, lights: fixture.lights.map((l) => ({ ...l, remembered: false })) };
 const JRGB1 = "msi:7E2700000000/jrgb1"; // encendida
 const VENT = "msi:7E2700000000/jargb1"; // encendida
 const JARGB2 = "msi:7E2700000000/jargb2"; // apagada
@@ -138,6 +140,17 @@ t("con una luz sin guardar no se dice «todo»", () => {
   assert.deepEqual(changes(after, saved).map((c) => c.id), [VENT]);
   assert.equal(outcome("apply", one, lights, r, after).text, "Guardado en los componentes");
 });
+t("si de la RAM solo se sabe lo último que se leyó, no se dice «todo»", () => {
+  const known = state.lights.map((l) => (l.kind === "ram" ? { ...l, remembered: true } : l));
+  const said = (kind: Order, sent: Change[], errors: DeviceError[] = []) => {
+    const lights = withLooks(known, sent);
+    return outcome(kind, sent, known, { state: { ...state, lights }, errors }, lights).text;
+  };
+  const check = "Las de la RAM, según lo último que se leyó: pulsa F5 para comprobarlas";
+  assert.equal(said("off", allOff(known)), `Apagadas y guardadas las luces encontradas. ${check}`);
+  assert.equal(said("on", allOn(known)), `Encendidas y guardadas las luces que estaban apagadas. ${check}`);
+  assert.equal(said("off", allOff(known), [RAM]), "Apagadas las demás luces", "lo que ya sale como error no se repite");
+});
 t("con un aparato que no contesta no se dice «todo»: se dice cuál", () => {
   const seen = state.lights.filter((l) => l.kind === "ram");
   const after = (kind: Order, before: Light[], sent: Change[], more: Partial<State>, errors: DeviceError[] = []) => {
@@ -165,6 +178,14 @@ t("volver a leer siempre dice algo, y «leídos» solo si se ha podido", () => {
   assert.equal(said([...noRam, get(state.lights, RAM1)], "ready"), "Memoria RAM leída: 1 luz");
   assert.equal(said(noRam, "empty"), "No se ha encontrado ninguna luz en la memoria RAM");
   assert.equal(said(noRam, "driverMissing"), "Sigue faltando PawnIO");
+  // La placa va primero: lo que le pase no tiene que ver con la RAM ni con PawnIO.
+  const ram = state.lights.filter((l) => l.kind === "ram");
+  const mute = { unreachable: ["MSI PRO B650M-P"] };
+  assert.equal(said(ram, "ready", mute), "MSI PRO B650M-P no responde. Memoria RAM leída: 2 luces");
+  assert.equal(said([], "driverMissing", mute), "MSI PRO B650M-P no responde. Sigue faltando PawnIO");
+  assert.equal(said([], "empty", mute), "MSI PRO B650M-P no responde. No se ha encontrado ninguna luz en la memoria RAM");
+  assert.equal(said(ram, "ready", { searchFailed: true }), "No se han podido buscar los aparatos USB. Memoria RAM leída: 2 luces");
+  assert.equal(said([], "driverMissing"), "No se ha encontrado ninguna placa compatible. Sigue faltando PawnIO");
   assert.equal(said(noRam, "none"), "Componentes leídos");
   assert.equal(said([], "none"), "No se ha encontrado ningún componente compatible");
   assert.equal(said(noRam, "none", { unreachable: ["MSI PRO B650M-P"] }), "MSI PRO B650M-P no responde");
