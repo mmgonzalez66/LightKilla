@@ -78,6 +78,8 @@ pub enum Order {
     Install,
     /// Elegir si las nuevas se instalan solas.
     Automatic(bool),
+    /// Lo que hace la tarea de Windows: instalar si es automático y, si no, solo mirar.
+    Scheduled,
 }
 
 impl Order {
@@ -89,6 +91,7 @@ impl Order {
             Self::Install => (&["instalar"], INSTALL_WAIT),
             Self::Automatic(true) => (&["automaticas", "si"], AUTOMATIC_WAIT),
             Self::Automatic(false) => (&["automaticas", "no"], AUTOMATIC_WAIT),
+            Self::Scheduled => (&["programada"], INSTALL_WAIT),
         }
     }
 }
@@ -112,8 +115,10 @@ fn outcome(
     ended: Result<u32, ServiceError>,
     mut info: UpdateInfo,
 ) -> Result<UpdateInfo, String> {
-    // Al buscar y al instalar siempre apunta cuándo ha mirado: si no está, no se ha podido leer.
-    let unread = info.last_check.is_none() && !matches!(order, Order::Automatic(_));
+    // Al buscar y al instalar siempre apunta cuándo ha mirado o por qué no: si no está, no se ha podido
+    // leer. Con la orden de la tarea acaba bien aunque no haya podido mirar.
+    let unread =
+        info.last_check.is_none() && info.error.is_none() && !matches!(order, Order::Automatic(_));
     match ended {
         Ok(exit::DONE) if unread => Err(ServiceError::Lost.to_string()),
         Ok(exit::DONE) => Ok(info),
@@ -134,9 +139,9 @@ fn outcome(
     }
 }
 
-/// Llama a `tell` con cada versión más nueva que esta que se instale con la app abierta. No vuelve,
-/// salvo que no haya nada que vigilar.
-pub fn watch(tell: impl Fn(Version)) {
+/// Llama a `tell` cada vez que se publica o se instala una versión más nueva que esta con la app abierta.
+/// No vuelve, salvo que no haya nada que vigilar.
+pub fn watch(tell: impl Fn()) {
     if let Ok(exe) = exe() {
         watch_folder(&exe.with_file_name(FOLDER), current(), tell);
     }
@@ -144,17 +149,21 @@ pub fn watch(tell: impl Fn(Version)) {
 
 /// Mira al empezar y después cuando Windows avisa de un cambio en la carpeta, sin sondeos. Acaba si la
 /// carpeta no está: la crea el instalador, así que al desarrollar no la hay.
-fn watch_folder(folder: &Path, current: Version, tell: impl Fn(Version)) {
+fn watch_folder(folder: &Path, current: Version, tell: impl Fn()) {
     let Some(changes) = Changes::of(folder) else {
         return;
     };
-    let mut told = None;
+    let mut told = (None, None);
     loop {
-        if let Some(version) = newer(read_status(folder).installed.as_deref(), current)
-            && told != Some(version)
-        {
-            tell(version);
-            told = Some(version);
+        let status = read_status(folder);
+        let news = (
+            newer(status.latest.as_deref(), current),
+            newer(status.installed.as_deref(), current),
+        );
+        // La tarea escribe cada pocos minutos: solo cuenta lo que cambia.
+        if news != (None, None) && news != told {
+            tell();
+            told = news;
         }
         if !changes.wait() {
             return;
@@ -320,6 +329,7 @@ mod tests {
             (Order::Install, "Install", 20 * 60),
             (Order::Automatic(true), "Automatic(true)", 30),
             (Order::Automatic(false), "Automatic(false)", 30),
+            (Order::Scheduled, "Scheduled", 20 * 60),
         ] {
             let (args, limit) = order.request();
             let accepted = format!("{args:?} => Some(Order::{name}),");
@@ -333,7 +343,8 @@ mod tests {
         assert_eq!(current().to_string(), env!("CARGO_PKG_VERSION"));
     }
 
-    const ORDERS: [Order; 4] = [
+    const ORDERS: [Order; 5] = [
+        Order::Scheduled,
         Order::Check,
         Order::Install,
         Order::Automatic(true),
@@ -367,6 +378,16 @@ mod tests {
         let unknown = Err(ServiceError::Lost.to_string());
         assert_eq!(outcome(Order::Check, Ok(0), nothing()), unknown);
         assert_eq!(outcome(Order::Install, Ok(0), nothing()), unknown);
+        assert_eq!(outcome(Order::Scheduled, Ok(0), nothing()), unknown);
+        // La orden de la tarea acaba bien aunque no haya internet: el motivo tiene que llegar.
+        let offline = info(UpdateStatus {
+            error: Some("Sin conexión.".into()),
+            ..UpdateStatus::default()
+        });
+        assert_eq!(
+            outcome(Order::Scheduled, Ok(0), offline.clone()),
+            Ok(offline)
+        );
         // El ajuste no está ahí, y puede cambiarse antes de haber buscado nunca.
         for order in [Order::Automatic(true), Order::Automatic(false)] {
             assert_eq!(outcome(order, Ok(0), nothing()), Ok(nothing()), "{order:?}");
@@ -444,11 +465,11 @@ mod tests {
         }
 
         /// El vigilante, en otro hilo, y lo que avisa.
-        fn watch(&self) -> (JoinHandle<()>, Receiver<Version>) {
+        fn watch(&self) -> (JoinHandle<()>, Receiver<()>) {
             let folder = self.updates();
             let (sender, told) = mpsc::channel();
             let watcher = thread::spawn(move || {
-                watch_folder(&folder, THIS, |version| sender.send(version).unwrap());
+                watch_folder(&folder, THIS, || sender.send(()).unwrap());
             });
             (watcher, told)
         }
@@ -484,7 +505,7 @@ mod tests {
         for version in [Version(0, 3, 0), Version(0, 4, 0)] {
             let installed = version.to_string();
             folder.says(Some(&installed), 3);
-            assert_eq!(told.recv_timeout(LONG), Ok(version));
+            assert_eq!(told.recv_timeout(LONG), Ok(()));
             // Otra petición, con la misma ya instalada.
             folder.says(Some(&installed), 4);
             // Lo que se descarga también cae en la carpeta.
@@ -493,12 +514,30 @@ mod tests {
         }
     }
 
+    /// Con las automáticas apagadas, el aviso sale sin tener que volver a abrir la app.
+    #[test]
+    fn avisa_una_vez_de_la_que_se_publica() {
+        let folder = Folder::new("publicada");
+        folder.says(None, 1);
+        let (_, told) = folder.watch();
+        for last_check in 2..4 {
+            let status = UpdateStatus {
+                last_check: Some(last_check),
+                latest: Some("0.3.0".into()),
+                ..UpdateStatus::default()
+            };
+            write_status(&folder.updates(), &status).unwrap();
+            let expected = if last_check == 2 { LONG } else { SHORT };
+            assert_eq!(told.recv_timeout(expected).is_ok(), last_check == 2);
+        }
+    }
+
     #[test]
     fn mira_una_vez_al_empezar() {
         let folder = Folder::new("empezar");
         folder.says(Some("0.3.0"), 1);
         let (_, told) = folder.watch();
-        assert_eq!(told.recv_timeout(LONG), Ok(Version(0, 3, 0)));
+        assert_eq!(told.recv_timeout(LONG), Ok(()));
         assert!(told.recv_timeout(SHORT).is_err());
     }
 
@@ -510,7 +549,7 @@ mod tests {
         assert!(told.recv_timeout(SHORT).is_err());
         assert!(!watcher.is_finished());
         folder.says(Some("0.3.0"), 1);
-        assert_eq!(told.recv_timeout(LONG), Ok(Version(0, 3, 0)));
+        assert_eq!(told.recv_timeout(LONG), Ok(()));
     }
 
     #[test]

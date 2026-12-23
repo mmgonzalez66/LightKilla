@@ -14,15 +14,18 @@ use lightkilla_core::windows::wide;
 use windows_sys::Win32::Foundation::GetLastError;
 use windows_sys::Win32::Networking::WinHttp::{
     ERROR_WINHTTP_SECURE_FAILURE, INTERNET_DEFAULT_HTTPS_PORT, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-    WINHTTP_FLAG_SECURE, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_QUERY_FLAG_NUMBER,
-    WINHTTP_QUERY_FLAG_NUMBER64, WINHTTP_QUERY_STATUS_CODE, WinHttpCloseHandle, WinHttpConnect,
+    WINHTTP_FLAG_SECURE, WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_NEVER,
+    WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_FLAG_NUMBER64,
+    WINHTTP_QUERY_LOCATION, WINHTTP_QUERY_STATUS_CODE, WinHttpCloseHandle, WinHttpConnect,
     WinHttpOpen, WinHttpOpenRequest, WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse,
-    WinHttpSendRequest, WinHttpSetTimeouts,
+    WinHttpSendRequest, WinHttpSetOption, WinHttpSetTimeouts,
 };
 use windows_sys::core::{BOOL, w};
 
 /// Lo más que se espera a un texto. Los dos de una versión caben en los 90 segundos que espera la app.
 pub const TEXT_TIME: Duration = Duration::from_secs(40);
+/// Lo más que se espera a saber adónde manda una dirección.
+pub const REDIRECT_TIME: Duration = Duration::from_secs(15);
 /// Lo más que se espera a un archivo.
 pub const DOWNLOAD_TIME: Duration = Duration::from_secs(10 * 60);
 /// Lo que se espera por operación: encontrar el servidor, conectar, mandar la petición y recibir cada
@@ -72,6 +75,15 @@ pub fn text(url: &str, limit: usize) -> Result<Option<Vec<u8>>, String> {
     text_from(Address::new(url)?, limit, limits)
 }
 
+/// Adónde manda `url`, sin llegar a ir. `None` si no manda a ningún sitio.
+pub fn redirect(url: &str) -> Result<Option<String>, String> {
+    let limits = Limits {
+        step: STEP,
+        total: REDIRECT_TIME,
+    };
+    redirect_from(Address::new(url)?, limits)
+}
+
 /// Guarda el contenido de `url` en `to`. Más de `limit` bytes es un error, y con un error no queda
 /// ningún archivo.
 pub fn download(url: &str, to: &Path, limit: u64) -> Result<(), String> {
@@ -87,6 +99,18 @@ fn text_from(address: Address, limit: usize, limits: Limits) -> Result<Option<Ve
         let mut body = Vec::new();
         let found = fetch(&address, limits.step, limit as u64, &mut body)?;
         Ok(found.then_some(body))
+    })
+}
+
+fn redirect_from(address: Address, limits: Limits) -> Result<Option<String>, String> {
+    within(limits.total, move || {
+        let response = Response::open(&address, limits.step, Ask::Redirect)?;
+        match response.status()? {
+            300..=399 => Ok(response.location()),
+            200 | 404 => Ok(None),
+            // Como un 429: si GitHub pide calma, no se le pregunta nada más.
+            status => Err(refused(status)),
+        }
     })
 }
 
@@ -132,7 +156,7 @@ fn fetch(
     limit: u64,
     out: &mut dyn Write,
 ) -> Result<bool, String> {
-    let response = Response::open(address, step)?;
+    let response = Response::open(address, step, Ask::Content)?;
     match response.status()? {
         200 => {}
         404 => return Ok(false),
@@ -224,6 +248,14 @@ impl Drop for Handle {
     }
 }
 
+/// Qué se pide.
+#[derive(Clone, Copy, PartialEq)]
+enum Ask {
+    Content,
+    /// Solo adónde manda.
+    Redirect,
+}
+
 /// Una petición ya contestada. Al soltarla, los manejadores se cierran en este orden.
 struct Response {
     request: Handle,
@@ -233,7 +265,7 @@ struct Response {
 
 impl Response {
     /// Hace la petición y espera a que lleguen las cabeceras.
-    fn open(address: &Address, step: Duration) -> Result<Self, Failure> {
+    fn open(address: &Address, step: Duration, ask: Ask) -> Result<Self, Failure> {
         let agent = wide(concat!("LightKilla/", env!("CARGO_PKG_VERSION")));
         let (host, path) = (wide(&address.host), wide(&address.path));
         let step = step.as_millis() as i32;
@@ -256,13 +288,25 @@ impl Response {
                 Handle::new(WinHttpConnect(session.0, host.as_ptr(), address.port, 0))?;
             let request = Handle::new(WinHttpOpenRequest(
                 connection.0,
-                w!("GET"),
+                match ask {
+                    Ask::Content => w!("GET"),
+                    Ask::Redirect => w!("HEAD"),
+                },
                 path.as_ptr(),
                 null(),
                 null(),
                 null(),
                 flags,
             ))?;
+            if ask == Ask::Redirect {
+                let never = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+                check(WinHttpSetOption(
+                    request.0,
+                    WINHTTP_OPTION_REDIRECT_POLICY,
+                    (&raw const never).cast(),
+                    size_of_val(&never) as u32,
+                ))?;
+            }
             check(WinHttpSendRequest(request.0, null(), 0, null(), 0, 0, 0))?;
             check(WinHttpReceiveResponse(request.0, null_mut()))?;
             Ok(Self {
@@ -290,6 +334,25 @@ impl Response {
             )
         })?;
         Ok(status)
+    }
+
+    /// Adónde manda, si lo dice y cabe.
+    fn location(&self) -> Option<String> {
+        let mut text = [0u16; 1024];
+        let mut size = size_of_val(&text) as u32;
+        // SAFETY: la petición está contestada y `size` es el tamaño en bytes de `text`.
+        let found = check(unsafe {
+            WinHttpQueryHeaders(
+                self.request.0,
+                WINHTTP_QUERY_LOCATION,
+                null(),
+                text.as_mut_ptr().cast(),
+                &mut size,
+                null_mut(),
+            )
+        });
+        let text = text.get(..size as usize / 2)?;
+        found.is_ok().then(|| String::from_utf16(text).ok())?
     }
 
     /// Los bytes que dice que ocupa el cuerpo, si lo dice.
@@ -529,6 +592,37 @@ mod tests {
         );
         let body = text_from(says(&answer), 5, PATIENT);
         assert_eq!(body, Ok(Some(b"hello".to_vec())));
+    }
+
+    #[test]
+    fn dice_adonde_manda_sin_ir() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let there = format!("http://{}/otro", listener.local_addr().unwrap());
+        for status in ["301 Moved", "302 Found", "307 Temporary Redirect"] {
+            let answer =
+                format!("HTTP/1.1 {status}\r\nLocation: {there}\r\nContent-Length: 0\r\n\r\n");
+            assert_eq!(
+                redirect_from(says(&answer), PATIENT),
+                Ok(Some(there.clone()))
+            );
+        }
+        assert_eq!(listener.accept().unwrap_err().kind(), ErrorKind::WouldBlock);
+    }
+
+    #[test]
+    fn si_no_manda_a_ningun_sitio_no_es_un_fallo() {
+        let long = format!("302 Found\r\nLocation: https://a/{}", "b".repeat(2000));
+        let asked = |head: &str| {
+            let answer = format!("HTTP/1.1 {head}\r\nContent-Length: 0\r\n\r\n");
+            redirect_from(says(&answer), PATIENT)
+        };
+        for head in ["200 OK", "404 Not Found", "302 Found", &long] {
+            assert_eq!(asked(head), Ok(None), "{head}");
+        }
+        for head in ["429 Too Many Requests", "503 Service Unavailable"] {
+            assert!(asked(head).unwrap_err().contains(&head[..3]), "{head}");
+        }
     }
 
     /// Con un plazo tan corto, Windows tarda entre dos y cuatro segundos en darse cuenta.

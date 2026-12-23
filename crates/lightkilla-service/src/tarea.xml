@@ -7,13 +7,17 @@
     <TimeTrigger>
       <StartBoundary>2026-01-01T00:00:00</StartBoundary>
       <Repetition>
-        <Interval>PT6H</Interval>
+        <Interval>PT5M</Interval>
       </Repetition>
-      <RandomDelay>PT30M</RandomDelay>
+      <RandomDelay>PT1M</RandomDelay>
     </TimeTrigger>
     <BootTrigger>
       <Delay>PT2M</Delay>
     </BootTrigger>
+    <EventTrigger>
+      <Subscription>&lt;QueryList&gt;&lt;Query Id="0" Path="Microsoft-Windows-NetworkProfile/Operational"&gt;&lt;Select Path="Microsoft-Windows-NetworkProfile/Operational"&gt;*[System[EventID=10000]]&lt;/Select&gt;&lt;/Query&gt;&lt;/QueryList&gt;</Subscription>
+      <Delay>PT30S</Delay>
+    </EventTrigger>
   </Triggers>
   <Principals>
     <Principal id="Sistema">

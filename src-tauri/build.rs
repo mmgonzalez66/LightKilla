@@ -10,6 +10,7 @@ const COMMANDS: &[&str] = &[
     "open_driver_site",
     "get_update",
     "check_update",
+    "refresh_update",
     "install_update",
     "set_auto_update",
     "restart_app",

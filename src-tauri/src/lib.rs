@@ -25,7 +25,7 @@ const DRIVER_SITE: &str = "https://pawnio.eu";
 const DEVICES_CHANGED: &str = "devices-changed";
 /// Se ha pedido cerrar durante un cambio: la ventana se cierra sola cuando termine, si no falla.
 const CLOSING: &str = "closing";
-/// Se ha instalado una versión más nueva con la app abierta: lleva cuál es.
+/// Se ha publicado o instalado una versión más nueva con la app abierta: la interfaz debe leer cuál.
 const APP_UPDATED: &str = "app-updated";
 /// Un aparato da varios avisos seguidos y tarda un poco en estar listo.
 const QUIET: Duration = Duration::from_millis(400);
@@ -132,6 +132,12 @@ async fn check_update() -> Result<UpdateInfo, String> {
     work(|| update::ask(Order::Check)).await
 }
 
+/// Lo que hace la tarea de Windows cada pocos minutos, al abrir la app.
+#[tauri::command]
+async fn refresh_update() -> Result<UpdateInfo, String> {
+    work(|| update::ask(Order::Scheduled)).await
+}
+
 #[tauri::command]
 async fn install_update() -> Result<UpdateInfo, String> {
     work(|| update::ask(Order::Install)).await
@@ -181,8 +187,8 @@ fn watch_devices(app: &AppHandle) {
 fn watch_updates(app: &AppHandle) {
     let app = app.clone();
     thread::spawn(move || {
-        update::watch(|version| {
-            let _ = app.emit(APP_UPDATED, version.to_string());
+        update::watch(|| {
+            let _ = app.emit(APP_UPDATED, ());
         });
     });
 }
@@ -282,6 +288,7 @@ pub fn run() {
             open_driver_site,
             get_update,
             check_update,
+            refresh_update,
             install_update,
             set_auto_update,
             restart_app,
@@ -328,7 +335,7 @@ mod tests {
             .map(|name| name.replace('-', "_"))
             .collect();
         allowed.sort();
-        assert_eq!(registered.len(), 11, "{registered:?}");
+        assert_eq!(registered.len(), 12, "{registered:?}");
         assert_eq!(registered, declared, "build.rs");
         assert_eq!(registered, allowed, "capabilities/default.json");
     }

@@ -32,8 +32,17 @@ const INSTALLER_LIMIT: u64 = 64 * 1024 * 1024;
 const INSTALL_TIME: Duration = Duration::from_secs(5 * 60);
 const POLL: Duration = Duration::from_millis(100);
 
-/// Las veces que la tarea programada intenta instalar una versión. Después, una por semana.
-const TRIES: u32 = 3;
+/// Lo que espera la tarea programada desde un intento fallido hasta el siguiente con la misma versión, en
+/// segundos: primero poco, por si es algo pasajero. Después de estos, uno por semana.
+const WAITS: [u64; 7] = [
+    15 * 60,
+    60 * 60,
+    4 * 60 * 60,
+    12 * 60 * 60,
+    24 * 60 * 60,
+    24 * 60 * 60,
+    24 * 60 * 60,
+];
 const WEEK: u64 = 7 * 24 * 60 * 60;
 
 /// El archivo que tiene cogido el servicio mientras ordena la carpeta.
@@ -100,6 +109,8 @@ pub fn serve(args: &[String]) -> u32 {
 
 /// La red, el instalador y el registro de Windows, para poder probar el recorrido sin ellos.
 trait Outside {
+    /// Adónde manda `url`, sin ir.
+    fn redirect(&self, url: &str) -> Result<Option<String>, String>;
     fn text(&self, url: &str, limit: usize) -> Result<Option<Vec<u8>>, String>;
     fn download(&self, url: &str, to: &Path, limit: u64) -> Result<(), String>;
     /// Ejecuta el instalador y da el código con el que acaba, o `None` si tarda demasiado.
@@ -111,6 +122,10 @@ trait Outside {
 struct Windows;
 
 impl Outside for Windows {
+    fn redirect(&self, url: &str) -> Result<Option<String>, String> {
+        http::redirect(url)
+    }
+
     fn text(&self, url: &str, limit: usize) -> Result<Option<Vec<u8>>, String> {
         http::text(url, limit)
     }
@@ -180,17 +195,20 @@ impl<T: Outside> Updater<T> {
         status.installed = Some(current);
         let idle = self.tidy(&mut status.attempts.app);
         let result = match order {
-            Order::Check => self.check(&mut status).map(drop),
-            Order::Install => self.update(order, &mut status, idle),
-            Order::Scheduled if self.outside.automatic() => self.update(order, &mut status, idle),
-            Order::Scheduled => self.check(&mut status).map(drop),
+            Order::Check => self
+                .newest()
+                .and_then(|newest| self.check(newest, &mut status))
+                .map(drop),
+            Order::Install => self.update(&mut status, idle),
+            Order::Scheduled => self.scheduled(&mut status, idle),
             Order::Automatic(on) => self.outside.set_automatic(on).map_err(|error| {
                 format!("No se ha podido guardar el ajuste: {error}. Vuelve a intentarlo.")
             }),
         };
         status.error = result.err();
         let said = write_status(&self.downloads(), &status).is_ok();
-        match said && status.error.is_none() {
+        // La tarea no lee cómo acaba, y Windows apuntaría un error en su registro cada pocos minutos.
+        match said && (status.error.is_none() || order == Order::Scheduled) {
             true => exit::DONE,
             false => exit::FAILED,
         }
@@ -270,10 +288,57 @@ impl<T: Outside> Updater<T> {
         Ok(aside)
     }
 
-    /// Mira qué versión hay publicada y la apunta. `None` si todavía no hay ninguna.
-    fn check(&self, status: &mut UpdateStatus) -> Result<Option<Release>, String> {
+    /// La última publicada, según adónde manda GitHub: es una sola petición sin contenido. No va
+    /// firmado, así que solo sirve para saber si hay que mirar más. `None` si no se entiende.
+    fn newest(&self) -> Result<Option<Version>, String> {
+        let url = format!("{RELEASES}/latest/download/SHA256SUMS");
+        let version = |there: String| {
+            let there = there.strip_prefix(RELEASES)?.strip_prefix("/download/v")?;
+            there.strip_suffix("/SHA256SUMS")?.parse().ok()
+        };
+        Ok(self.outside.redirect(&url)?.and_then(version))
+    }
+
+    /// Lo que hace la tarea cada pocos minutos: instalar la que haya si es automático y, si no, solo
+    /// mirar. Si GitHub sigue mandando a la que ya se conocía, no pide nada más.
+    fn scheduled(&self, status: &mut UpdateStatus, idle: bool) -> Result<(), String> {
+        let service = self.in_place(SERVICE_EXE);
+        let automatic = self.outside.automatic();
+        let newest = self.newest()?;
+        if let Some(version) = newest
+            && status.latest == Some(version.to_string())
+        {
+            status.last_check = Some(now());
+            if version <= self.current || !automatic {
+                return Ok(());
+            }
+            if waits(&status.attempts, version) {
+                return Err(status.attempts.error.clone());
+            }
+        }
+        let release = self.check(newest, status)?;
+        match release.filter(|release| automatic && release.version > self.current) {
+            Some(release) if waits(&status.attempts, release.version) => {
+                Err(status.attempts.error.clone())
+            }
+            Some(release) => self.bring(&release, &service, status, idle),
+            None => Ok(()),
+        }
+    }
+
+    /// Mira qué versión hay publicada y la apunta. `None` si todavía no hay ninguna. Con `newest`, los
+    /// dos archivos son de esa versión aunque se publique otra entre uno y otro.
+    fn check(
+        &self,
+        newest: Option<Version>,
+        status: &mut UpdateStatus,
+    ) -> Result<Option<Release>, String> {
+        let from = match newest {
+            Some(version) => format!("download/v{version}"),
+            None => "latest/download".into(),
+        };
         let latest = |file: &str| {
-            let url = format!("{RELEASES}/latest/download/{file}");
+            let url = format!("{RELEASES}/{from}/{file}");
             self.outside.text(&url, TEXT_LIMIT)
         };
         let release = match latest("SHA256SUMS")? {
@@ -291,27 +356,40 @@ impl<T: Outside> Updater<T> {
     }
 
     /// Instala la versión publicada si es más nueva que esta.
-    fn update(&self, order: Order, status: &mut UpdateStatus, idle: bool) -> Result<(), String> {
+    fn update(&self, status: &mut UpdateStatus, idle: bool) -> Result<(), String> {
         let service = self.in_place(SERVICE_EXE);
-        let release = self.check(status)?;
-        let Some(release) = release.filter(|release| release.version > self.current) else {
-            return Ok(());
-        };
-        let version = release.version;
-        let tried = match status.attempts.version == version.to_string() {
-            true => status.attempts.count,
-            false => 0,
-        };
-        // Si alguien ha atrasado el reloj no se sabe cuánto hace, y no se espera.
-        let since = now().checked_sub(status.attempts.last);
-        if order == Order::Scheduled && tried >= TRIES && since.is_some_and(|since| since < WEEK) {
-            return Err(status.attempts.error.clone());
+        let release = self.check(self.newest()?, status)?;
+        match release.filter(|release| release.version > self.current) {
+            Some(release) => self.bring(&release, &service, status, idle),
+            None => Ok(()),
         }
+    }
+
+    /// Descarga esa versión y la instala. `service` es la huella del servicio que había al empezar.
+    fn bring(
+        &self,
+        release: &Release,
+        service: &io::Result<Option<String>>,
+        status: &mut UpdateStatus,
+        idle: bool,
+    ) -> Result<(), String> {
         if !idle {
             return Err(BUSY.into());
         }
-        let installer = self.download(version)?;
-        let updated = self.replace(&installer, &release, &service, tried, status);
+        let version = release.version;
+        let tried = tries(&status.attempts, version);
+        let installer = self.download(version).inspect_err(|error| {
+            // También cuenta: si no, una descarga que se corta siempre se repetiría cada pocos minutos.
+            status.attempts = Attempts {
+                version: version.to_string(),
+                count: tried + 1,
+                last: now(),
+                error: error.clone(),
+                from: self.current.to_string(),
+                app: status.attempts.app.take(),
+            };
+        })?;
+        let updated = self.replace(&installer, release, service, tried, status);
         // Si sigue en marcha no se deja: se borrará la próxima vez.
         let _ = fs::remove_file(&installer);
         updated
@@ -534,6 +612,26 @@ impl<T: Outside> Updater<T> {
         }
         Err(missing)
     }
+}
+
+/// Los intentos que van con esa versión.
+fn tries(attempts: &Attempts, version: Version) -> u32 {
+    match attempts.version == version.to_string() {
+        true => attempts.count,
+        false => 0,
+    }
+}
+
+/// ¿Tiene que esperar todavía la tarea para volver a intentar esa versión?
+fn waits(attempts: &Attempts, version: Version) -> bool {
+    let Some(failed) = tries(attempts, version).checked_sub(1) else {
+        return false;
+    };
+    let wait = *WAITS.get(failed as usize).unwrap_or(&WEEK);
+    // Si alguien ha atrasado el reloj no se sabe cuánto hace, y no se espera.
+    now()
+        .checked_sub(attempts.last)
+        .is_some_and(|since| since < wait)
 }
 
 /// Lo repite unos segundos, hasta que dé cierto.
@@ -880,6 +978,8 @@ mod tests {
 
     /// Una red, un instalador y un registro de Windows de mentira.
     struct Fake {
+        /// Adónde manda la dirección de la última versión.
+        newest: Result<Option<String>, String>,
         sums: Answer,
         signature: Answer,
         setup: Result<Vec<u8>, String>,
@@ -902,6 +1002,11 @@ mod tests {
     }
 
     impl Outside for &Fake {
+        fn redirect(&self, url: &str) -> Result<Option<String>, String> {
+            assert_eq!(url, format!("{RELEASES}/latest/download/SHA256SUMS"));
+            self.newest.clone()
+        }
+
         fn text(&self, url: &str, limit: usize) -> Answer {
             self.note(format!("{url} {limit}"));
             (self.meanwhile)(url);
@@ -963,6 +1068,7 @@ mod tests {
             installer: impl Fn(&Path) -> io::Result<Option<i32>> + 'static,
         ) -> Self {
             let fake = Fake {
+                newest: Ok(Some(format!("{RELEASES}/download/v0.3.0/SHA256SUMS"))),
                 sums: Ok(Some(SUMS.into())),
                 signature: Ok(Some(SIGNATURE.into())),
                 setup: Ok(SETUP.into()),
@@ -1160,8 +1266,8 @@ mod tests {
         assert_eq!(
             scene.asked(),
             [
-                "https://github.com/mmgonzalez66/LightKilla/releases/latest/download/SHA256SUMS 65536",
-                "https://github.com/mmgonzalez66/LightKilla/releases/latest/download/SHA256SUMS.minisig 65536",
+                "https://github.com/mmgonzalez66/LightKilla/releases/download/v0.3.0/SHA256SUMS 65536",
+                "https://github.com/mmgonzalez66/LightKilla/releases/download/v0.3.0/SHA256SUMS.minisig 65536",
             ]
         );
         assert_eq!(scene.files(), OLD);
@@ -1171,6 +1277,7 @@ mod tests {
     fn que_no_haya_nada_publicado_no_es_un_fallo() {
         for order in [Order::Check, Order::Install, Order::Scheduled] {
             let mut scene = Scene::new("sin-publicar");
+            scene.fake.newest = Ok(None);
             scene.fake.sums = Ok(None);
             scene.said(&UpdateStatus {
                 latest: Some("0.3.0".into()),
@@ -1224,7 +1331,8 @@ mod tests {
                     error: Some(error),
                     ..known.clone()
                 };
-                assert_eq!((code, status), (1, expected), "{order:?}");
+                let failed = u32::from(order != Order::Scheduled);
+                assert_eq!((code, status), (failed, expected), "{order:?}");
                 assert!(scene.asked().len() <= 2, "{order:?}");
                 assert_eq!(scene.files(), OLD);
             }
@@ -1364,7 +1472,7 @@ mod tests {
             (
                 Err("La descarga se ha cortado.".into()),
                 "La descarga se ha cortado.",
-                0,
+                1,
             ),
             (
                 Ok(b"Instalador de mentira\n".to_vec()),
@@ -1400,73 +1508,141 @@ mod tests {
         assert_eq!(scene.files(), OLD);
     }
 
-    /// La que falla siempre no puede descargarse cada seis horas.
+    /// La que falla siempre no puede descargarse cada pocos minutos.
     #[test]
-    fn la_programada_lo_intenta_tres_veces_y_despues_una_por_semana() {
-        const WEEK: u64 = 7 * 24 * 60 * 60;
+    fn la_programada_espera_cada_vez_mas_y_al_final_una_semana() {
+        const HOUR: u64 = 60 * 60;
+        const WEEK: u64 = 7 * 24 * HOUR;
         let scene = Scene::with_installer("falla-siempre", |_| Ok(Some(2)));
         let tries = |order| {
             let (code, status) = scene.attend(order);
             // Aunque no lo intente, se sabe por qué no está instalada.
             let error = status.error.unwrap();
             assert!(error.contains("código 2"), "{error}");
-            assert_eq!(code, 1);
+            assert_eq!(code == 0, order == Order::Scheduled);
             match scene.asked().len() {
                 4 => true,
-                // Sigue mirando qué hay publicado.
-                2 => false,
+                // Le basta con adónde manda GitHub.
+                0 => false,
                 other => panic!("{other}"),
             }
         };
-        let move_last = |change: fn(u64) -> u64| {
+        let move_last = |change: &dyn Fn(u64) -> u64| {
             let mut status = read_status(&scene.path(FOLDER));
             status.attempts.last = change(status.attempts.last);
             scene.said(&status);
         };
-        for _ in 0..3 {
-            assert!(tries(Order::Scheduled));
-        }
-        for _ in 0..3 {
-            assert!(!tries(Order::Scheduled));
+        assert!(tries(Order::Scheduled));
+        let waits = [
+            HOUR / 4,
+            HOUR,
+            4 * HOUR,
+            12 * HOUR,
+            24 * HOUR,
+            24 * HOUR,
+            24 * HOUR,
+            WEEK,
+            WEEK,
+        ];
+        for wait in waits {
+            assert!(!tries(Order::Scheduled), "{wait}");
+            move_last(&|last| last - wait + 60);
+            assert!(!tries(Order::Scheduled), "{wait}");
+            move_last(&|last| last - 60);
+            assert!(tries(Order::Scheduled), "{wait}");
         }
 
         // Quien lo pide a mano no espera. Y la semana cuenta desde el último intento.
-        move_last(|last| last - WEEK + 60);
+        move_last(&|last| last - WEEK + 60);
         assert!(tries(Order::Install));
-        assert!(!tries(Order::Scheduled));
-        move_last(|last| last - WEEK + 60);
-        assert!(!tries(Order::Scheduled));
-        move_last(|last| last - 60);
-        assert!(tries(Order::Scheduled));
         assert!(!tries(Order::Scheduled));
 
         // Alguien ha atrasado el reloj: el último intento queda en el futuro.
-        move_last(|last| last + 60 * 60);
+        move_last(&|last| last + 60 * 60);
         assert!(tries(Order::Scheduled));
         assert!(!tries(Order::Scheduled));
     }
 
+    /// Deja la versión como si el último intento hubiera sido hace una semana.
+    fn a_week_later(scene: &Scene) {
+        let mut status = read_status(&scene.path(FOLDER));
+        status.attempts.last -= WEEK;
+        scene.said(&status);
+    }
+
+    /// Una descarga que se corta siempre no puede repetirse cada pocos minutos: son varios megas.
     #[test]
-    fn un_corte_de_red_no_gasta_intentos_ni_borra_el_motivo() {
+    fn una_descarga_cortada_cuenta_y_no_poder_mirar_no() {
         let mut scene = Scene::with_installer("corte-de-red", |_| Ok(Some(2)));
-        let attend = |scene: &Scene, reason: &str, count: u32| {
+        let attend = |scene: &Scene, reason: &str, count: u32, asked: usize| {
             let (_, status) = scene.attend(Order::Scheduled);
             let error = status.error.unwrap();
             assert!(error.contains(reason), "{error}");
             assert_eq!(status.attempts.count, count);
+            assert_eq!(scene.asked().len(), asked);
         };
-        attend(&scene, "código 2", 1);
-        attend(&scene, "código 2", 2);
+        attend(&scene, "código 2", 1, 4);
+        a_week_later(&scene);
         scene.fake.setup = Err("La descarga se ha cortado.".into());
-        for _ in 0..3 {
-            attend(&scene, "La descarga se ha cortado.", 2);
-        }
-        scene.fake.setup = Ok(SETUP.into());
-        attend(&scene, "código 2", 3);
+        attend(&scene, "La descarga se ha cortado.", 2, 3);
+        attend(&scene, "La descarga se ha cortado.", 2, 0);
+        a_week_later(&scene);
+        scene.fake.newest = Err("Sin conexión.".into());
+        attend(&scene, "Sin conexión.", 2, 0);
+        scene.fake.newest = Ok(None);
         scene.fake.sums = Err("Sin conexión.".into());
-        attend(&scene, "Sin conexión.", 3);
+        attend(&scene, "Sin conexión.", 2, 1);
         scene.fake.sums = Ok(Some(SUMS.into()));
-        attend(&scene, "código 2", 3);
+        scene.fake.setup = Ok(SETUP.into());
+        attend(&scene, "código 2", 3, 4);
+    }
+
+    /// Es lo que pasa casi siempre: la tarea hace una sola petición.
+    #[test]
+    fn si_github_manda_a_la_que_ya_se_conocia_no_se_pide_nada_mas() {
+        for (current, automatic) in [("0.3.0", true), ("0.4.0", true), ("0.2.0", false)] {
+            let mut scene = Scene::new("ya-se-conocia");
+            scene.fake.automatic = automatic;
+            scene.write(SERVICE, &format!("servicio {current}"));
+            scene.said(&UpdateStatus {
+                last_check: Some(7),
+                latest: Some("0.3.0".into()),
+                error: Some("Sin conexión.".into()),
+                ..UpdateStatus::default()
+            });
+            let (code, status) = scene.attend(Order::Scheduled);
+            assert_eq!((code, &status.error), (0, &None), "{current}");
+            assert!(now() - status.last_check.unwrap() < 60);
+            assert_eq!(scene.asked(), [""; 0], "{current}");
+            // Quien lo pide a mano lo mira todo.
+            scene.attend(Order::Check);
+            assert_eq!(scene.asked().len(), 2);
+        }
+    }
+
+    /// Adónde manda no va firmado: solo adelanta trabajo, y manda lo que diga la firma.
+    #[test]
+    fn si_no_se_entiende_adonde_manda_o_ha_cambiado_se_mira_todo() {
+        let to = |path: &str| Some(format!("{RELEASES}{path}"));
+        for there in [
+            None,
+            to("/tag/v0.2.0"),
+            to("/download/v0.2/SHA256SUMS"),
+            to("/download/v0.2.0/otro"),
+            Some("https://example.com/download/v0.2.0/SHA256SUMS".into()),
+            // Han retirado la que se conocía.
+            to("/download/v0.1.0/SHA256SUMS"),
+        ] {
+            let mut scene = Scene::new("no-se-entiende");
+            scene.said(&UpdateStatus {
+                latest: Some("0.2.0".into()),
+                ..UpdateStatus::default()
+            });
+            scene.fake.newest = Ok(there.clone());
+            let (code, status) = scene.attend(Order::Scheduled);
+            assert_eq!((code, status.error), (0, None), "{there:?}");
+            assert_eq!(status.installed.unwrap(), "0.3.0", "{there:?}");
+        }
     }
 
     /// Si no, uno que corta el servicio cada vez se repetiría sin fin.
@@ -1478,6 +1654,9 @@ mod tests {
             ..UpdateStatus::default()
         });
         for count in 1..=3 {
+            if count > 1 {
+                a_week_later(&scene);
+            }
             let closed = catch_unwind(AssertUnwindSafe(|| scene.attend(Order::Scheduled)));
             assert!(closed.is_err());
             let status = read_status(&scene.path(FOLDER));
@@ -1490,7 +1669,7 @@ mod tests {
         let (code, status) = scene.attend(Order::Scheduled);
         let error = status.error.unwrap();
         assert!(error.contains("se cortó"), "{error}");
-        assert_eq!(code, 1);
+        assert_eq!(code, 0);
     }
 
     #[test]
@@ -1511,7 +1690,8 @@ mod tests {
                 ..UpdateStatus::default()
             });
             let (code, status) = scene.attend(Order::Scheduled);
-            assert_eq!(code, 1);
+            assert_eq!(code, 0);
+            assert!(status.error.is_some());
             let attempts = status.attempts;
             assert_eq!((&*attempts.version, attempts.count), ("0.3.0", count));
         }
@@ -1591,7 +1771,7 @@ mod tests {
         assert_eq!(scene.programs(), NEW);
         assert_eq!(scene.asked().len(), 4);
         assert_eq!(scene.attend(Order::Scheduled).0, 0);
-        assert_eq!(scene.asked().len(), 2);
+        assert_eq!(scene.asked().len(), 0);
         assert_eq!(scene.files(), NEW);
     }
 
@@ -1909,7 +2089,7 @@ mod tests {
                 (Order::Check, 0),
                 (Order::Automatic(true), 0),
                 (Order::Install, 1),
-                (Order::Scheduled, 1),
+                (Order::Scheduled, 0),
             ] {
                 let (exit, status) = scene.attend(order);
                 assert_eq!(exit, code, "{order:?}: {status:?}");
@@ -1988,14 +2168,15 @@ mod tests {
                 (Order::Check, 0),
                 (Order::Automatic(true), 0),
                 (Order::Install, 1),
-                (Order::Scheduled, 1),
+                (Order::Scheduled, 0),
             ] {
                 let (exit, status) = scene.attend_as("0.2.0", order);
                 assert_eq!(exit, code, "{order:?}: {status:?}");
                 let said = status
                     .error
                     .is_some_and(|error| error.contains("Todavía se está instalando"));
-                assert_eq!(said, code == 1, "{order:?}");
+                let expected = matches!(order, Order::Install | Order::Scheduled);
+                assert_eq!(said, expected, "{order:?}");
                 assert_eq!(status.attempts, Attempts::default(), "{order:?}");
                 assert_eq!(scene.files(), files, "paso {done}, {order:?}");
             }
@@ -2061,7 +2242,7 @@ mod tests {
             let error = status.error.unwrap();
             assert!(error.contains("Todavía se está instalando"), "{error}");
             // No cuenta como intento.
-            assert_eq!((code, status.attempts), (1, Attempts::default()));
+            assert_eq!((code, status.attempts), (0, Attempts::default()));
             assert_eq!(status.installed.unwrap(), "0.2.0");
             assert_eq!(scene.asked().len(), 3);
             let by_hand = format!("{BY_HAND}: ");
@@ -2227,7 +2408,7 @@ mod tests {
                 assert_eq!(ended.is_err(), closed);
 
                 scene.fake.automatic = false;
-                scene.fake.sums = Err("Sin conexión.".into());
+                scene.fake.newest = Err("Sin conexión.".into());
                 let (left, version) = match reached == STEPS.len() {
                     true => (NEW, "0.3.0"),
                     false => (OLD, "0.2.0"),

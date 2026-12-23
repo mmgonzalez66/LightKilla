@@ -14,6 +14,7 @@
     "allow-open-driver-site",
     "allow-get-update",
     "allow-check-update",
+    "allow-refresh-update",
     "allow-install-update",
     "allow-set-auto-update",
     "allow-restart-app"

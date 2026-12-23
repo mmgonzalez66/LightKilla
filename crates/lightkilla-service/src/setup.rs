@@ -516,7 +516,7 @@ mod tests {
     #[test]
     fn windows_acepta_la_tarea() {
         assert_eq!(give_task(TASK_XML, TASK_VALIDATE_ONLY), Ok(()));
-        let wrong = TASK_XML.replace("PT6H", "6 horas");
+        let wrong = TASK_XML.replace("PT5M", "5 minutos");
         assert!(give_task(&wrong, TASK_VALIDATE_ONLY).is_err());
     }
 
@@ -544,10 +544,12 @@ mod tests {
             ("Arguments", &start),
             // El sistema: no hace falta que nadie inicie sesión.
             ("UserId", "S-1-5-18"),
-            ("Interval", "PT6H"),
+            ("Interval", "PT5M"),
             // Al encender el PC: si se apagó a mitad de una actualización, el servicio lo arregla.
             ("Delay", "PT2M"),
-            ("RandomDelay", "PT30M"),
+            ("RandomDelay", "PT1M"),
+            // Con el Inicio rápido, encender el PC no cuenta como arrancar: se nota en la red.
+            ("Delay", "PT30S"),
             ("StartWhenAvailable", "true"),
             ("RunOnlyIfNetworkAvailable", "true"),
             ("DisallowStartIfOnBatteries", "false"),
