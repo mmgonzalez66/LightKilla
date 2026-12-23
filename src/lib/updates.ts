@@ -35,6 +35,15 @@ export const canInstall = (u: UpdateInfo) => u.available && !!u.latest && u.late
 /** ¿Se instala lo que se acaba de encontrar sin pulsar nada más? */
 export const installsNow = (u: UpdateInfo) => u.automatic && canInstall(u);
 
+/** Qué toca tras buscar. Con las automáticas se instala aunque haya un error: si falló hace poco, el servicio
+ *  lo sigue contando mientras espera para repetirlo solo, y quien pulsa el botón no tiene que esperar. */
+export function afterCheck(u: UpdateInfo): "install" | "failed" | "available" | "installed" | "nothing" {
+  if (installsNow(u)) return "install";
+  if (u.error) return "failed"; // el motivo sale en Ajustes
+  if (canInstall(u)) return "available";
+  return u.installed ? "installed" : "nothing";
+}
+
 /** ¿Es la abierta la última publicada? Con otra más nueva ya instalada no: falta reiniciar. */
 export const upToDate = (u: UpdateInfo) => !!u.latest && !u.available && !u.installed;
 
@@ -121,6 +130,10 @@ export function onlyLast<T>(read: () => Promise<T>): () => Promise<T | null> {
 /** Así empieza lo que contesta el servicio cuando está con otra petición (service.rs). */
 export const BUSY = "El servicio de LightKilla está ocupado";
 
+/** ¿Se enseña ese rechazo de lo que la app pide al abrirse? Ocupado, no: ya está con ello la tarea de Windows y
+ *  nadie lo ha pedido. */
+export const showsAtStart = (why: string) => !why.startsWith(BUSY);
+
 const readUpdate = onlyLast(() => getUpdate().catch(String));
 
 export type Updates = ReturnType<typeof useUpdates>;
@@ -157,9 +170,8 @@ export function useUpdates(onUpToDate: () => void, say: (text: string) => void) 
     if (orders.current !== before) return load();
     if (typeof read === "string") setReadError(read);
     else accept(read);
-    // Al abrirse, una vez y sin avisos. Si falla se ve en Ajustes, salvo que ya esté con ello la tarea de
-    // Windows: nadie lo ha pedido.
-    if (before === 0) void run("check", refreshUpdate, (why) => !why.startsWith(BUSY));
+    // Al abrirse, una vez y sin avisos: si falla, se ve en Ajustes.
+    if (before === 0) void run("check", refreshUpdate, showsAtStart);
   };
 
   useEffect(() => {
@@ -200,12 +212,12 @@ export function useUpdates(onUpToDate: () => void, say: (text: string) => void) 
   };
   const check = async () => {
     const next = await run("check", checkUpdate);
-    if (!next || next.error) return; // el motivo sale en Ajustes
-    if (canInstall(next)) {
-      say(`Nueva versión v${next.latest} disponible`);
-      if (installsNow(next)) await install();
-    } else if (next.installed) say(`La versión ${next.installed} ya está instalada`);
-    else nothingNew(next);
+    if (!next) return;
+    const found = afterCheck(next);
+    if (found === "install" || found === "available") say(`Nueva versión v${next.latest} disponible`);
+    if (found === "install") await install();
+    if (found === "installed") say(`La versión ${next.installed} ya está instalada`);
+    if (found === "nothing") nothingNew(next);
   };
   const install = async () => {
     const next = await run("install", installUpdate);

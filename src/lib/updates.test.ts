@@ -2,8 +2,8 @@
 import { readFileSync } from "node:fs";
 import { mock } from "node:test";
 import {
-  BUSY, CALM_MS, canInstall, installsNow, latestText, noteRestart, onlyLast, pendingRestart, relativeTime, restartBlocked,
-  RESTARTED_KEY, showUpdatePill, upToDate, watchCalm,
+  afterCheck, BUSY, CALM_MS, canInstall, installsNow, latestText, noteRestart, onlyLast, pendingRestart, relativeTime,
+  restartBlocked, RESTARTED_KEY, showsAtStart, showUpdatePill, upToDate, watchCalm,
 } from "./updates.ts";
 import type { UpdateInfo } from "./types.ts";
 const eq = (a: unknown, b: unknown, msg: string) => {
@@ -42,9 +42,23 @@ eq(installsNow(s), false, "tras buscar: con las automáticas apagadas solo se di
 eq(installsNow({ ...s, automatic: true, available: false }), false, "tras buscar: al día");
 eq(installsNow({ ...s, automatic: true, installed: "0.3.0" }), false, "tras buscar: ya instalada, solo falta reiniciar");
 
+// Al buscar, el servicio sigue contando por qué falló la última vez mientras espera para repetirlo solo.
+const again: UpdateInfo = { ...s, automatic: true, error: "No se ha podido descargar la versión 0.3.0." };
+eq(afterCheck({ ...s, automatic: true }), "install", "tras buscar: se instala");
+eq(afterCheck(again), "install", "tras buscar: también si la última vez falló, porque lo ha pedido el usuario");
+eq(afterCheck({ ...again, automatic: false }), "failed", "tras buscar: con las automáticas apagadas, un fallo solo se cuenta");
+eq(afterCheck({ ...again, available: false }), "failed", "tras buscar: un fallo sin nada que instalar, como no tener internet");
+eq(afterCheck({ ...again, installed: "0.3.0" }), "failed", "tras buscar: un fallo con la nueva ya instalada");
+eq(afterCheck(s), "available", "tras buscar: con las automáticas apagadas se ofrece");
+eq(afterCheck({ ...s, automatic: true, installed: "0.3.0" }), "installed", "tras buscar: solo falta reiniciar");
+eq(afterCheck({ ...s, automatic: true, latest: "0.2.0", available: false }), "nothing", "tras buscar: al día");
+eq(afterCheck({ ...s, latest: null, available: false }), "nothing", "tras buscar: no hay ninguna publicada");
+
 // El servicio ocupado se reconoce por su texto, que está en Rust.
 const service = readFileSync(new URL("../../crates/lightkilla-core/src/service.rs", import.meta.url), "utf8");
 eq(service.includes(`"${BUSY}`), true, "ocupado: el texto es el del servicio");
+eq(showsAtStart(`${BUSY}. Espera unos segundos y vuelve a intentarlo.`), false, "al abrirse: el servicio ocupado no es un fallo");
+eq(showsAtStart("Falta un servicio de LightKilla."), true, "al abrirse: cualquier otro rechazo se enseña");
 
 const same = { ...s, latest: "0.2.0", available: false };
 eq(upToDate(same), true, "al día: la abierta es la última");
