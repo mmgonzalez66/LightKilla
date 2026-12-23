@@ -571,6 +571,35 @@ fn la_ram_ya_guardada_no_se_vuelve_a_pedir() {
     }
 }
 
+/// Otro programa u otro usuario de Windows puede haberla cambiado desde la última vez.
+#[test]
+fn lo_recordado_de_otra_sesion_no_cuenta_como_sabido() {
+    let mut pc = Pc::with_ram("recordada-de-otra-sesion");
+    let both = || ["ram/71", "ram/73"].map(off).to_vec();
+    assert_eq!(pc.apply(both()).errors, []);
+    for module in &mut pc.hw.world().modules {
+        module.look = look("static", RED);
+    }
+    pc.restart();
+    pc.hw.calls();
+    pc.hw.world().game = Some("VALORANT");
+    let result = pc.apply(both());
+    assert_eq!(result.errors.len(), 1);
+    assert!(result.errors[0].message.contains("VALORANT"));
+
+    // Sin juego, la primera lectura no ha podido ser.
+    pc.hw.world().game = None;
+    pc.hw.answer(RamCause::BusBusy, &[]);
+    assert!(pc.engine.read_ram_quietly());
+    pc.hw.calls();
+    assert_eq!(pc.apply(both()).errors, []);
+    assert_eq!(asked(&pc.hw.calls()), [0x71, 0x73]);
+    assert!(pc.hw.world().modules.iter().all(|m| m.look.is_off()));
+    // Ya se sabe cómo están.
+    assert_eq!(pc.apply(both()).errors, []);
+    assert_eq!(pc.hw.calls(), []);
+}
+
 #[test]
 fn a_la_ram_se_le_pide_lo_que_puede_hacer() {
     let pc = Pc::with_ram("ajustada");
@@ -824,6 +853,8 @@ fn la_ram_solo_recuerda_lo_verificado() {
 
     // El dudoso se envía aunque parezca igual, también tras reiniciar la app.
     pc.restart();
+    pc.engine.read_ram();
+    pc.hw.calls();
     let same = vec![change("ram/71", blue), off("ram/73")];
     assert_eq!(pc.apply(same.clone()).errors, []);
     assert_eq!(asked(&pc.hw.calls()), [0x73]);
@@ -867,8 +898,8 @@ fn lo_leido_en_la_ram_no_cuenta_como_guardado() {
     assert_eq!(pc.apply(red()).errors, []);
     assert_eq!(asked(&pc.hw.calls()), [0x71]);
     // Una lectura que coincide no lo pone en duda, ni volver a abrir la app.
-    pc.engine.read_ram();
     pc.restart();
+    pc.engine.read_ram();
     pc.hw.calls();
     assert_eq!(pc.apply(red()).errors, []);
     assert_eq!(pc.hw.calls(), []);

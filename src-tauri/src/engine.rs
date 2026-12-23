@@ -720,7 +720,7 @@ impl<H: Hardware> Engine<H> {
             lights[index].fit(look).is_ok() && !(doubtful && look.is_foreign())
         };
         let mut failures = drop_impossible(&mut changes, RAM_ID, &lights, settings, can);
-        let modules = plan_ram(settings, &changes);
+        let modules = plan_ram(memory, &changes);
         if !modules.is_empty() {
             let result = match self.check_game() {
                 Ok(()) => self.send_ram(memory, modules),
@@ -817,7 +817,8 @@ fn module_names(memory: &Memory, modules: &BTreeSet<u8>) -> String {
 }
 
 /// Los módulos que hay que cambiar, ya ajustados. Ninguno si todo está como se pide.
-fn plan_ram(settings: &Settings, changes: &[(String, Look)]) -> Vec<RamModule> {
+fn plan_ram(memory: &Memory, changes: &[(String, Look)]) -> Vec<RamModule> {
+    let settings = &memory.settings;
     let mut plan = Vec::new();
     for known in &settings.ram {
         let light = ram_light(known);
@@ -827,12 +828,14 @@ fn plan_ram(settings: &Settings, changes: &[(String, Look)]) -> Vec<RamModule> {
             continue;
         };
         let module = known.module;
-        // Lo que ya está guardado así no se vuelve a escribir.
-        let same = same_ram_look(&look, &known.look) && !settings.ram_unsure.contains(&module);
-        let saved = settings.ram_saved.get(&module);
-        let saved = saved.is_some_and(|saved| same_ram_look(saved, &look));
+        // Lo que ya está guardado así no se vuelve a escribir, si se ha visto: lo de otra sesión puede
+        // haberlo cambiado otro programa.
+        let done = memory.ram_seen.contains(&module)
+            && !settings.ram_unsure.contains(&module)
+            && same_ram_look(&look, &known.look)
+            && (settings.ram_saved.get(&module)).is_some_and(|saved| same_ram_look(saved, &look));
         // Uno que puso otro programa solo se puede pedir a quien ya lo tiene.
-        if !(look.is_foreign() || same && saved) {
+        if !done && !look.is_foreign() {
             plan.push(RamModule { module, look });
         }
     }
