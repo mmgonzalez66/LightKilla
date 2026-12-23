@@ -1,6 +1,6 @@
 import { type CSSProperties, memo, type ReactNode, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { onRadioKey } from "../lib/keys";
-import { currentEffect, isOff, maxOf, SWATCHES } from "../lib/lights";
+import { currentEffect, isOff, maxOf, SWATCHES, vivid } from "../lib/lights";
 import type { Kind, Light, Look, RamState } from "../lib/types";
 import { BusyButton } from "./BusyButton";
 import { RAM_NAME, ramCardInfo } from "./LightCanvas";
@@ -76,7 +76,8 @@ function Slider({ label, name, value, min, max, step, changed, onChange }: {
 function ColorField({ value, changed, onChange }: { value: string; changed: boolean; onChange: (color: string) => void }) {
   const id = useId();
   // Mientras se elige en la paleta del sistema se le deja su valor: el nuestro va a plena
-  // intensidad y devolvérselo movería la paleta bajo el puntero.
+  // intensidad y devolvérselo movería la paleta bajo el puntero. Si el color cambia por otro lado
+  // (Esc, Ctrl+Z), ya no vale.
   const [picking, setPicking] = useState<string | null>(null);
   const index = SWATCHES.findIndex((s) => s.color === value);
   const other = index < 0;
@@ -115,7 +116,7 @@ function ColorField({ value, changed, onChange }: { value: string; changed: bool
         <input
           type="color"
           name="color"
-          value={picking ?? value}
+          value={picking !== null && vivid(picking) === value ? picking : value}
           onChange={(e) => {
             setPicking(e.target.value);
             onChange(e.target.value);
