@@ -89,12 +89,12 @@ function Start-UpdateTask {
 # Por qué ha fallado lo último que ha hecho el servicio de las actualizaciones. Nada, si ha ido bien.
 function Get-UpdateError { (Get-Content $status -Raw -Encoding UTF8 | ConvertFrom-Json).error }
 
-function Install-App {
-    $setup = Start-Process $Instalador -ArgumentList '/S' -PassThru
+function Install-App([string]$arguments = '/S', [int]$code = 0) {
+    $setup = Start-Process $Instalador -ArgumentList $arguments -PassThru
     # Sin pedirlo ahora, no se podría saber con qué código acaba.
     $null = $setup.Handle
     Wait-For 'el instalador acaba sin preguntar' 120 { $setup.HasExited }
-    Assert-Equal 'el instalador acaba bien' $setup.ExitCode 0
+    Assert-Equal "el instalador acaba con un $code" $setup.ExitCode $code
 }
 
 function Assert-Installed([string]$version) {
@@ -220,6 +220,10 @@ try {
     New-Item $shared -ItemType Directory | Out-Null
     Test-AsUser 'puede crearla' "0 schtasks.exe /create /tn `"$task`" /tr notepad.exe /sc daily"
 
+    Write-Host '--- Intentar instalarla en otra carpeta'
+    Install-App "/S /D=$shared\LightKilla" 2
+    Assert-Equal 'no la deja creada' (Test-Path "$shared\LightKilla") $false
+
     Write-Host '--- Instalar'
     Install-App
     Assert-Installed (Get-Version $Instalador)
@@ -279,6 +283,8 @@ try {
     Wait-For 'lo apartado se borra cuando ya no se usa' 60 { -not (Test-Path "$folder\*.viejo") }
 
     Write-Host '--- Desinstalar con la app abierta'
+    # Como si una versión anterior llevara otra licencia: el desinstalador no la conoce.
+    New-Item "$folder\LICENSES\De-otra-version-1.0\viejo.txt" -Force | Out-Null
     $opened = Open-App
     # Sigue desde una copia suya en otra carpeta: hay que esperar a que desaparezca todo.
     Start-Process "$folder\uninstall.exe" -ArgumentList '/S'

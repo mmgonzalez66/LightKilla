@@ -282,6 +282,9 @@ FunctionEnd
     ${Else}
       MessageBox MB_ICONSTOP "LightKilla solo se puede instalar en esta carpeta, protegida por Windows:$\n$\n$PROGRAMFILES64\${PRODUCTNAME}$\n$\nEn otra, cualquier programa podría cambiar sus archivos, y algunos se ejecutan como administrador. No se ha instalado nada: abre otra vez el instalador y elige esa carpeta."
     ${EndIf}
+    ; La plantilla ya la ha creado. Solo se quita si está vacía.
+    SetOutPath "$TEMP"
+    RMDir "$INSTDIR"
     Abort "Carpeta no permitida: no se ha instalado nada."
   ${EndIf}
 
@@ -425,11 +428,13 @@ FunctionEnd
     ${EndIf}
   ${EndIf}
 
-  ; El programa de la RAM de la 0.1.0, el informe de la RAM y lo de las actualizaciones. Va antes que lo
-  ; demás porque Tauri solo quita la carpeta de la app si se ha quedado vacía.
+  ; El programa de la RAM de la 0.1.0, el informe de la RAM, las licencias de versiones anteriores y lo de las
+  ; actualizaciones. Va antes que lo demás porque Tauri solo borra los archivos de esta versión, y solo quita
+  ; la carpeta de la app si se ha quedado vacía.
   Delete "$INSTDIR\lightkilla-ram.exe"
   Delete "$INSTDIR\ram-estado.json"
   Delete "$INSTDIR\ram-estado.*.tmp"
+  RMDir /r "$INSTDIR\LICENSES"
   RMDir /r /REBOOTOK "$INSTDIR\${UPDATES}"
   Delete /REBOOTOK "$INSTDIR\*.viejo"
 !macroend
