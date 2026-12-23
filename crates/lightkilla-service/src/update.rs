@@ -4,7 +4,7 @@
 use std::fs::File;
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{self, Command};
+use std::process::{self, Child, Command};
 use std::time::{Duration, Instant, SystemTime};
 use std::{fs, io, thread};
 
@@ -30,6 +30,8 @@ const INSTALLER_LIMIT: u64 = 64 * 1024 * 1024;
 
 /// Lo que se espera al instalador.
 const INSTALL_TIME: Duration = Duration::from_secs(5 * 60);
+/// Lo que se espera a que los programas de antes se registren otra vez.
+const REGISTER_TIME: Duration = Duration::from_secs(30);
 const POLL: Duration = Duration::from_millis(100);
 
 /// Lo que espera la tarea programada desde un intento fallido hasta el siguiente con la misma versión, en
@@ -57,9 +59,10 @@ const PROGRAMS: [&str; 2] = [SERVICE_EXE, APP_EXE];
 const TRIES_IN_USE: u32 = 10;
 const PAUSE_IN_USE: Duration = Duration::from_millis(500);
 
-/// Lo más que puede durar una petición. La más larga son 16 minutos y medio: dos textos, la descarga,
-/// el instalador y volver a los programas de antes. La app espera algo más: [`update::INSTALL_WAIT`].
-pub const JOB_LIMIT: Duration = Duration::from_secs(18 * 60);
+/// Lo más que puede durar una petición. La más larga son 17 minutos y cuarto: mirar qué versión hay, la
+/// descarga, el instalador, volver a los programas de antes y registrarlos. La app espera algo más:
+/// [`update::INSTALL_WAIT`].
+pub const JOB_LIMIT: Duration = Duration::from_secs(19 * 60);
 
 /// Lo que se le puede pedir.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -115,6 +118,8 @@ trait Outside {
     fn download(&self, url: &str, to: &Path, limit: u64) -> Result<(), String>;
     /// Ejecuta el instalador y da el código con el que acaba, o `None` si tarda demasiado.
     fn install(&self, installer: &Path) -> io::Result<Option<i32>>;
+    /// Abre ese servicio para que se registre en Windows, y lo espera un poco.
+    fn register(&self, service: &Path);
     fn automatic(&self) -> bool;
     fn set_automatic(&self, on: bool) -> io::Result<()>;
 }
@@ -138,6 +143,15 @@ impl Outside for Windows {
         run(installer, INSTALL_TIME)
     }
 
+    fn register(&self, service: &Path) {
+        let mut command = Command::new(service);
+        command.arg("registrar").stdout(process::Stdio::null());
+        // Si no puede, queda como estaba: lo registra la próxima versión que se instale.
+        if let Ok(mut child) = command.spawn() {
+            wait(&mut child, REGISTER_TIME);
+        }
+    }
+
     fn automatic(&self) -> bool {
         update::automatic()
     }
@@ -153,18 +167,23 @@ impl Outside for Windows {
 fn run(installer: &Path, limit: Duration) -> io::Result<Option<i32>> {
     // En la carpeta temporal de Windows podría escribir cualquiera.
     let temporary = installer.parent().ok_or(io::ErrorKind::InvalidInput)?;
-    let start = Instant::now();
     let mut child = Command::new(installer)
         .args(["/S", "/UPDATE"])
         .env("TEMP", temporary)
         .env("TMP", temporary)
         .spawn()?;
+    Ok(wait(&mut child, limit))
+}
+
+/// El código con el que acaba, o `None` si tarda más de `limit`: entonces sigue en marcha.
+fn wait(child: &mut Child, limit: Duration) -> Option<i32> {
+    let start = Instant::now();
     loop {
         if let Ok(Some(status)) = child.try_wait() {
-            return Ok(status.code());
+            return status.code();
         }
         if start.elapsed() >= limit {
-            return Ok(None);
+            return None;
         }
         thread::sleep(POLL);
     }
@@ -505,7 +524,8 @@ impl<T: Outside> Updater<T> {
                  Vuelve a intentarlo más tarde."
             ));
         }
-        let why = match self.outside.install(installer) {
+        let ended = self.outside.install(installer);
+        let why = match &ended {
             // En silencio también acaba con un 0 cuando se salta algo que no ha podido copiar.
             Ok(Some(0)) if self.replaced(before) => return Ok(()),
             Ok(Some(0)) => "el instalador no ha copiado los programas".into(),
@@ -516,9 +536,15 @@ impl<T: Outside> Updater<T> {
                      minutos y vuelve a intentarlo."
                 ));
             }
-            Err(error) => return Err(not_opened(version, &error)),
+            Err(error) => return Err(not_opened(version, error)),
         };
-        let what_now = match self.undo(before) {
+        let back = self.undo(before);
+        // Con un 2 ha parado él antes de registrar lo suyo. Si no, puede haber dejado la tarea como la
+        // entiende la nueva, o ninguna, y no habría quien volviera a intentarlo.
+        if back && !matches!(ended, Ok(Some(2))) {
+            self.outside.register(&self.folder.join(SERVICE_EXE));
+        }
+        let what_now = match back {
             true => "Sigue la de antes: vuelve a intentarlo más tarde.",
             false => "Tampoco ha podido volver la de antes: vuelve a instalar LightKilla.",
         };
@@ -783,7 +809,7 @@ mod tests {
     use std::cell::RefCell;
     use std::env;
     use std::panic::{AssertUnwindSafe, catch_unwind};
-    use std::process::{Child, Stdio};
+    use std::process::Stdio;
     use std::rc::Rc;
 
     use lightkilla_core::testing::{Folder, NOTHING, READING, hold, hold_briefly};
@@ -1069,6 +1095,11 @@ mod tests {
             let name = installer.file_name().unwrap().to_str().unwrap();
             self.note(format!("ejecutar {name}"));
             (self.installer)(downloads.parent().unwrap())
+        }
+
+        fn register(&self, service: &Path) {
+            let version = fs::read_to_string(service).unwrap();
+            self.note(format!("registrar con el {version}"));
         }
 
         fn automatic(&self) -> bool {
@@ -2070,6 +2101,35 @@ mod tests {
         (scene, held)
     }
 
+    /// El instalador ya ha puesto lo suyo en Windows, y puede haberse quedado sin tarea: nadie volvería a
+    /// intentarlo.
+    #[test]
+    fn si_vuelven_los_de_antes_se_registran_otra_vez() {
+        let install = "ejecutar LightKilla_0.3.0_x64-setup.exe";
+        let register = "registrar con el servicio 0.2.0";
+        for (steps, code, expected) in [
+            // No ha podido registrarlos, se ha cerrado de golpe o no ha copiado los dos.
+            (STEPS.len(), Some(3), &[install, register][..]),
+            (STEPS.len(), Some(-1), &[install, register]),
+            (4, Some(0), &[install, register]),
+            // Ha parado antes, ha ido bien o sigue en marcha.
+            (2, Some(2), &[install]),
+            (STEPS.len(), Some(0), &[install]),
+            (2, None, &[install]),
+        ] {
+            let scene = Scene::with_installer("registra-otra-vez", move |folder| {
+                run_steps(folder, &STEPS[..steps]);
+                Ok(code)
+            });
+            scene.attend(Order::Install);
+            assert_eq!(scene.asked()[3..], *expected, "{steps} {code:?}");
+        }
+        // Con el nuevo en su sitio, lo que ha registrado el instalador es lo suyo.
+        let (scene, held) = half_undone("no-registra", SERVICE);
+        assert_eq!(scene.asked().last().unwrap(), install);
+        held.take();
+    }
+
     /// Con el servicio nuevo y la app de antes no habría salida: ese servicio no ve nada más nuevo.
     #[test]
     fn si_el_servicio_no_puede_volver_quedan_los_dos_nuevos() {
@@ -2482,7 +2542,7 @@ mod tests {
         let check = http::REDIRECT_TIME + 2 * http::TEXT_TIME;
         // Se insiste al coger lo descargado, al leerlo, al mirar si se ha copiado y al volver atrás.
         let in_use = 4 * TRIES_IN_USE * PAUSE_IN_USE;
-        let longest = check + http::DOWNLOAD_TIME + INSTALL_TIME + in_use;
+        let longest = check + http::DOWNLOAD_TIME + INSTALL_TIME + in_use + REGISTER_TIME;
         let (second, minute) = (Duration::from_secs(1), Duration::from_secs(60));
         assert!(longest + minute <= JOB_LIMIT, "{longest:?}");
         assert!(check + 5 * second <= update::CHECK_WAIT, "{check:?}");
