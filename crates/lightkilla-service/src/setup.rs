@@ -79,8 +79,10 @@ const TASK_XML: &str = include_str!("tarea.xml");
 const TASK_PERMISSIONS: &str = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;BU)(A;;FR;;;OW)";
 /// Lo que contesta Windows si la tarea no existe.
 const NO_TASK: u32 = 0x8007_0002;
+/// Lo que contesta si no la deja cambiar.
+const DENIED: u32 = 0x8007_0005;
 
-/// Lo que se espera a que Windows acabe de borrar un servicio.
+/// Lo que se espera a que Windows acabe de borrar un servicio o deje crear la tarea.
 const LIMIT: Duration = Duration::from_secs(30);
 const POLL: Duration = Duration::from_millis(200);
 
@@ -93,7 +95,7 @@ trait Outside {
     fn delete_service(&self, name: &str) -> Result<(), u32>;
     fn has_service(&self, name: &str) -> bool;
     /// La crea. Falla si ya hay una con ese nombre.
-    fn create_task(&self) -> Result<(), u32>;
+    fn create_task(&self, xml: &str) -> Result<(), u32>;
     fn delete_task(&self) -> Result<(), u32>;
     /// Cuánto se lleva trabajando.
     fn elapsed(&self) -> Duration;
@@ -175,11 +177,27 @@ fn set_service(outside: &impl Outside, entry: &Entry, exe: &Path) -> Result<(), 
 
 /// Quita la que haya y crea otra. Si solo se cambiara, Windows dejaría los permisos que tenía, y quien se
 /// hubiera adelantado a crearla con ese nombre podría seguir cambiándola.
+///
+/// Insiste, porque sin ninguna este PC ya no se actualizaría solo.
 fn renew_task(outside: &impl Outside) -> Result<(), u32> {
-    match outside.delete_task() {
-        Ok(()) | Err(NO_TASK) => outside.create_task(),
+    let renew = |xml: &str| match outside.delete_task() {
+        Ok(()) | Err(NO_TASK) => outside.create_task(xml),
         failed => failed,
+    };
+    loop {
+        match renew(TASK_XML).or_else(|_| renew(&without_network())) {
+            Err(code) if code != DENIED && outside.elapsed() < LIMIT => outside.wait(POLL),
+            renewed => return renewed,
+        }
     }
+}
+
+/// La tarea sin el aviso de que hay red. Si a Windows le falta el registro de donde sale puede no crearla, y
+/// mirar cada pocos minutos basta.
+fn without_network() -> String {
+    let (before, rest) = TASK_XML.split_once("<EventTrigger>").unwrap_or_default();
+    let (_, after) = rest.split_once("</EventTrigger>").unwrap_or_default();
+    format!("{before}{after}")
 }
 
 fn clear(outside: &impl Outside) -> Vec<String> {
@@ -265,8 +283,8 @@ impl Outside for Windows {
         !matches!(opened, Err(ERROR_SERVICE_DOES_NOT_EXIST))
     }
 
-    fn create_task(&self) -> Result<(), u32> {
-        give_task(TASK_XML, TASK_CREATE)
+    fn create_task(&self, xml: &str) -> Result<(), u32> {
+        give_task(xml, TASK_CREATE)
     }
 
     fn delete_task(&self) -> Result<(), u32> {
@@ -403,6 +421,7 @@ fn code(error: windows_service::Error) -> u32 {
 mod tests {
     use std::cell::{Cell, RefCell};
     use std::io;
+    use std::process::Command;
 
     use lightkilla_core::service::SERVICE_EXE;
     use lightkilla_core::testing::Folder;
@@ -515,9 +534,37 @@ mod tests {
 
     #[test]
     fn windows_acepta_la_tarea() {
-        assert_eq!(give_task(TASK_XML, TASK_VALIDATE_ONLY), Ok(()));
+        let without = without_network();
+        for xml in [TASK_XML, &without] {
+            assert_eq!(give_task(xml, TASK_VALIDATE_ONLY), Ok(()));
+        }
+        for (trigger, left) in [("Time", 2), ("Boot", 2), ("Event", 0)] {
+            let trigger = format!("{trigger}Trigger>");
+            assert_eq!(TASK_XML.matches(&trigger).count(), 2, "{trigger}");
+            assert_eq!(without.matches(&trigger).count(), left, "{trigger}");
+        }
         let wrong = TASK_XML.replace("PT5M", "5 minutos");
         assert!(give_task(&wrong, TASK_VALIDATE_ONLY).is_err());
+    }
+
+    /// Validar la tarea tampoco mira a qué está pendiente: aquí se le pregunta al visor de eventos.
+    #[test]
+    fn windows_entiende_el_aviso_de_la_red() {
+        let query = TASK_XML.split_once("<Subscription>").unwrap().1;
+        let query = query.split_once("</Subscription>").unwrap().0;
+        let query = query.replace("&lt;", "<").replace("&gt;", ">");
+        let folder = Folder::new("aviso-red");
+        let file = folder.0.join("consulta.xml");
+        let ask = |query: &str| {
+            fs::write(&file, query).unwrap();
+            let mut ask = Command::new("wevtutil.exe");
+            ask.arg("qe").arg(&file).args(["/sq:true", "/c:1"]);
+            ask.output().unwrap().status.code().unwrap()
+        };
+        // Vale, o a este PC le falta ese registro.
+        let answer = ask(&query);
+        assert!([0, 15007].contains(&answer), "{answer}");
+        assert_eq!(ask(&query.replace("=10000", "==")), 15001);
     }
 
     /// Validar la tarea no mira su nombre. Buscarla, sí.
@@ -611,8 +658,12 @@ mod tests {
             lingering.any(|&(service, until)| service == name && now < until)
         }
 
-        fn create_task(&self) -> Result<(), u32> {
-            self.answer("poner la tarea".into())
+        fn create_task(&self, xml: &str) -> Result<(), u32> {
+            let what = match xml.contains("EventTrigger") {
+                true => "poner la tarea",
+                false => WITHOUT_NETWORK,
+            };
+            self.answer(what.into())
         }
 
         fn delete_task(&self) -> Result<(), u32> {
@@ -630,6 +681,7 @@ mod tests {
     }
 
     const NOTHING: [&str; 0] = [];
+    const WITHOUT_NETWORK: &str = "poner la tarea sin el aviso de la red";
     const SET: [&str; 4] = [
         "poner LightKillaRam",
         "poner LightKillaActualizar",
@@ -674,7 +726,8 @@ mod tests {
         fs::write(folder.0.join(FOLDER), "").unwrap();
         let fake = Fake::failing(&[
             ("poner LightKillaRam", ERROR_ACCESS_DENIED, ALWAYS),
-            ("poner la tarea", 0x8007_0005, ALWAYS),
+            ("poner la tarea", DENIED, ALWAYS),
+            (WITHOUT_NETWORK, DENIED, ALWAYS),
         ]);
         let expected = [
             "No se ha podido crear la carpeta actualizaciones (error 183).",
@@ -682,7 +735,47 @@ mod tests {
             "No se ha podido registrar la tarea programada (error 0x80070005).",
         ];
         assert_eq!(set_up_in(&folder, &fake), expected);
-        assert_eq!(fake.asked.take(), SET);
+        assert_eq!(
+            fake.asked.take(),
+            [&SET[..], &[SET[2], WITHOUT_NETWORK]].concat()
+        );
+        assert_eq!(fake.elapsed(), Duration::ZERO);
+    }
+
+    /// Ya se ha quitado la de antes: sin ninguna, el PC no volvería a actualizarse solo.
+    #[test]
+    fn registrar_insiste_con_la_tarea_pero_no_para_siempre() {
+        let folder = Folder::new("registrar-insiste");
+        let failing = |until| {
+            Fake::failing(&[
+                ("poner la tarea", 0x8007_00b7, until),
+                (WITHOUT_NETWORK, 0x8007_00b7, until),
+            ])
+        };
+        let fake = failing(Duration::from_secs(1));
+        assert_eq!(set_up_in(&folder, &fake), NOTHING);
+        let asked = fake.asked.take();
+        // También se quita otra vez: alguien puede haber creado una mientras tanto.
+        assert_eq!(asked[asked.len() - 2..], SET[2..]);
+        assert!(asked.len() > SET.len() + 2, "{asked:?}");
+
+        let fake = failing(ALWAYS);
+        let expected = ["No se ha podido registrar la tarea programada (error 0x800700b7)."];
+        assert_eq!(set_up_in(&folder, &fake), expected);
+        assert!(fake.elapsed() < LIMIT + 2 * POLL, "{:?}", fake.elapsed());
+    }
+
+    /// Windows puede no admitirla si le falta el registro de donde sale ese aviso. Si por eso no se instalara, se quedaría para
+    /// siempre en la versión de antes.
+    #[test]
+    fn si_no_puede_estar_pendiente_de_la_red_la_tarea_va_sin_eso() {
+        let folder = Folder::new("registrar-sin-red");
+        let fake = Fake::failing(&[("poner la tarea", 0x8007_3a9f, ALWAYS)]);
+        assert_eq!(set_up_in(&folder, &fake), NOTHING);
+        assert_eq!(
+            fake.asked.take(),
+            [&SET[..], &[SET[2], WITHOUT_NETWORK]].concat()
+        );
         assert_eq!(fake.elapsed(), Duration::ZERO);
     }
 
