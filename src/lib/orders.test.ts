@@ -15,7 +15,7 @@ const RAM1 = "ram/71"; // encendida
 const RAM2 = "ram/73"; // apagada
 const RAM: DeviceError = { device: "Memoria RAM", message: "El servicio está ocupado." };
 
-const FINE = { ramReading: false, unreachable: [], searchFailed: false, notices: [] };
+const FINE = { ramReading: false, unreachable: [], searchFailed: false, unsupported: [], notices: [] };
 
 const get = (ls: Light[], id: string) => ls.find((l) => l.id === id)!;
 const edit = (ls: Light[], id: string, patch: Partial<Look>) =>
@@ -77,6 +77,14 @@ t("apagar todo: solo dice «todo» si se sabe", () => {
   assert.equal(off(noRam, "unread").text, "Apagadas y guardadas las luces encontradas. Las de la RAM aún no se conocen");
   assert.equal(off(noRam, "reading").text, "Apagadas y guardadas las luces encontradas. Las de la RAM aún se están buscando");
   assert.equal(off(noRam, "driverMissing").text, "Apagadas y guardadas las luces encontradas. Las de la RAM no: falta PawnIO");
+});
+t("con algo que no se puede configurar no dice «todo»", () => {
+  const more = { ...state, ...FINE, unsupported: ["Memoria RAM: LightKilla solo puede configurarla en placas AMD."] };
+  for (const [kind, list] of [["off", allOff(noRam)], ["on", allOn(noRam)]] as const) {
+    const lights = withLooks(noRam, list);
+    const { text } = outcome(kind, list, noRam, { state: { ...more, lights, ram: "none" }, errors: [] }, lights);
+    assert.equal(text, kind === "off" ? "Apagadas y guardadas las luces encontradas" : "Encendidas y guardadas las luces que estaban apagadas");
+  }
 });
 t("encender todo: solo dice «todo» si se sabe", () => {
   const on = (ls: Light[], ram?: State["ram"]) => run("on", ls, ls, allOn(ls), [], ram);

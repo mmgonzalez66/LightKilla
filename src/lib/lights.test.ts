@@ -36,7 +36,7 @@ t("el fixture cumple State", () => {
     assert.match(l.color, /^#[0-9a-f]{6}$/);
     for (const v of [l.brightness, l.speed, l.length]) assert.ok(Number.isInteger(v) && v >= 0 && v <= 255);
   };
-  assert.deepEqual(Object.keys(state).sort(), ["lights", "notices", "ram", "ramReading", "searchFailed", "unreachable"]);
+  assert.deepEqual(Object.keys(state).sort(), ["lights", "notices", "ram", "ramReading", "searchFailed", "unreachable", "unsupported"]);
   assert.ok(["none", "driverMissing", "unread", "reading", "empty", "ready"].includes(state.ram));
   assert.ok(Array.isArray(state.notices));
   assert.ok(Array.isArray(state.unreachable));

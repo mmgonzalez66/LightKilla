@@ -675,5 +675,6 @@
   "ramReading": false,
   "unreachable": [],
   "searchFailed": false,
+  "unsupported": [],
   "notices": []
 }

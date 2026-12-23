@@ -92,6 +92,8 @@ struct World {
     data: PathBuf,
     devices: Vec<Device>,
     unopened: Vec<Unopened>,
+    /// Lo que la búsqueda ha visto y no se puede configurar.
+    unsupported: Vec<String>,
     /// La búsqueda entera falla.
     search_error: Option<LightError>,
     host: RamHost,
@@ -258,6 +260,7 @@ impl Hardware for FakeHardware {
         Scan {
             found: found.collect(),
             unopened: world.unopened.clone(),
+            unsupported: world.unsupported.clone(),
             failure,
         }
     }
@@ -405,6 +408,7 @@ impl Pc {
             data: data.clone(),
             devices: vec![board],
             unopened: vec![],
+            unsupported: vec![],
             search_error: None,
             host: RamHost::Ready,
             game: None,
@@ -2373,6 +2377,35 @@ fn estado_igual_que_el_fixture() {
         path.display(),
         serde_json::to_string_pretty(&state).unwrap()
     );
+}
+
+#[test]
+fn se_dice_lo_que_hay_y_no_se_puede_configurar() {
+    let pc = Pc::new("no-compatible");
+    let told = |host, answer: Option<RamCause>| {
+        pc.hw.world().host = host;
+        if let Some(cause) = answer {
+            pc.hw.answer(cause, &[]);
+            pc.engine.read_ram();
+        }
+        pc.engine.get_state().unsupported
+    };
+    // Sin haberla leído no se sabe si es compatible.
+    assert_eq!(told(RamHost::Ready, None), Vec::<String>::new());
+    assert_eq!(told(RamHost::DriverMissing, None), Vec::<String>::new());
+    assert_eq!(told(RamHost::None, None), [NO_RAM_HOST]);
+    // Da igual que no conteste nada o que lo que contesta no se conozca.
+    assert_eq!(
+        told(RamHost::Ready, Some(RamCause::NotFound)),
+        [NO_RAM_LIGHTS]
+    );
+    assert_eq!(
+        told(RamHost::Ready, Some(RamCause::WrongDevice)),
+        [NO_RAM_LIGHTS]
+    );
+    // La placa va primero.
+    pc.hw.world().unsupported = vec!["ASUS X: no".into()];
+    assert_eq!(told(RamHost::None, None), ["ASUS X: no", NO_RAM_HOST]);
 }
 
 #[test]

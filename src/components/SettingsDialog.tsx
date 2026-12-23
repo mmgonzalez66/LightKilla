@@ -4,7 +4,7 @@ import type { ChangelogEntry } from "../lib/changelog";
 import type { Light, RamState } from "../lib/types";
 import "./dialogs.css";
 import { IconBulb, IconKind } from "./icons";
-import { RamAccess } from "./LightPanel";
+import { RamAccess, Unsupported } from "./LightPanel";
 import { ThemeGallery } from "./ThemePicker";
 import { WhatsNew } from "./WhatsNew";
 import { useBackdrop, useDialog } from "../lib/useDialog";
@@ -29,6 +29,7 @@ interface Props {
   /** Luces que no se ven en la ventana principal. */
   hidden: Light[];
   ram: RamState;
+  unsupported: string[];
   /** Hay un cambio en curso: los botones esperan. */
   busy: boolean;
   /** Se está leyendo la RAM. */
@@ -124,7 +125,7 @@ function UpdatesSection({ updates: { info, error, working, ready, check, install
 }
 
 export function SettingsDialog({
-  onClose, hidden, ram, busy, reading, onShow, onReadRam, onDriverSite, updates, loadChangelog, onError, initialSection,
+  onClose, hidden, ram, unsupported, busy, reading, onShow, onReadRam, onDriverSite, updates, loadChangelog, onError, initialSection,
 }: Props) {
   const [theme, setTheme] = useTheme();
   const [uiStyle, setUiStyle] = useUiStyle();
@@ -311,6 +312,16 @@ export function SettingsDialog({
                     </ul>
                   )}
                 </section>
+                {unsupported.length > 0 && (
+                  <section className="dlg-section">
+                    <div className="dlg-section-head">
+                      <h3>Compatibilidad</h3>
+                    </div>
+                    <div className="dlg-card">
+                      <Unsupported list={unsupported} />
+                    </div>
+                  </section>
+                )}
                 {ram !== "none" && (
                   <section className="dlg-section">
                     <div className="dlg-section-head">

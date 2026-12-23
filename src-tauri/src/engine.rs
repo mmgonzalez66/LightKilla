@@ -16,6 +16,9 @@ use serde::{Deserialize, Serialize};
 /// La RAM cuenta como un solo aparato, con una luz por módulo.
 const RAM_ID: &str = "ram";
 const RAM_NAME: &str = "Memoria RAM";
+/// Por qué no salen luces de la RAM. No dicen que las tenga: sin preguntarle, no se sabe.
+const NO_RAM_HOST: &str = "Memoria RAM: LightKilla solo puede configurarla en placas AMD.";
+const NO_RAM_LIGHTS: &str = "Memoria RAM: no ha contestado ninguna luz que LightKilla conozca.";
 /// Va en lugar del aparato cuando lo que falla son los ajustes.
 const SETTINGS_NAME: &str = "Ajustes";
 /// Para un aparato o una luz que estaba y ya no aparece.
@@ -107,6 +110,9 @@ pub struct State {
     pub unreachable: Vec<String>,
     /// No se ha podido buscar ningún aparato USB.
     pub search_failed: bool,
+    /// Lo que hay en el PC y no se puede configurar, o no del todo: puede haber más luces que las de
+    /// la lista.
+    pub unsupported: Vec<String>,
     /// Lo que pasa ahora: el de los ajustes sale en toda la sesión; el de un aparato, mientras le
     /// pase.
     pub notices: Vec<String>,
@@ -163,6 +169,7 @@ struct Visit {
 /// Lo que no se ha podido abrir o leer.
 struct Problems {
     unopened: Vec<Unopened>,
+    unsupported: Vec<String>,
     /// Por qué no se ha podido buscar nada.
     failure: Option<LightError>,
 }
@@ -567,12 +574,20 @@ impl<H: Hardware> Engine<H> {
                 )
             });
         let devices = devices.into_iter().chain(ram);
+        let ram = self.ram_state(settings);
+        let no_ram = match ram {
+            RamState::None => Some(NO_RAM_HOST),
+            RamState::Empty => Some(NO_RAM_LIGHTS),
+            _ => None,
+        };
+        let unsupported = problems.unsupported.iter().cloned();
         State {
             lights: devices.flat_map(|d| shown_lights(d, memory)).collect(),
-            ram: self.ram_state(settings),
+            ram,
             ram_reading: self.is_reading(),
             unreachable: problems.unopened.iter().map(|d| d.name.clone()).collect(),
             search_failed: problems.failure.is_some(),
+            unsupported: unsupported.chain(no_ram.map(String::from)).collect(),
             notices: memory
                 .warning
                 .iter()
@@ -588,6 +603,7 @@ impl<H: Hardware> Engine<H> {
         let Scan {
             found,
             mut unopened,
+            unsupported,
             failure,
         } = self.hw.scan();
         let (mut devices, mut errors) = (Vec::new(), Vec::new());
@@ -618,7 +634,11 @@ impl<H: Hardware> Engine<H> {
                 Err(error) => unopened.push(Unopened { name, error }),
             }
         }
-        let problems = Problems { unopened, failure };
+        let problems = Problems {
+            unopened,
+            unsupported,
+            failure,
+        };
         // Lo que queda es de aparatos que no se han podido abrir o que ya no están.
         for id in wanted.keys() {
             let name = memory.name(id);

@@ -3,7 +3,9 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use lightkilla_core::{Driver, HidPort, LightError, LightState, Look, Msi, OFF, Rgb};
+use lightkilla_core::{
+    Driver, HidPort, LightError, LightState, Look, Msi, OFF, Rgb, knows_connectors,
+};
 
 const ON: &[u8] = include_bytes!("../../../docs/estado-original-2026-12-21/placa-encendida.bin");
 const DARK: &[u8] = include_bytes!("../../../docs/estado-original-2026-12-21/placa-apagada.bin");
@@ -623,4 +625,16 @@ fn copia_de_seguridad() {
     assert_eq!(name, "placa-7E2700000000.bin");
     assert_eq!(bytes, ON);
     assert!(board.state().sent.is_empty());
+}
+
+/// La MAG Z790 TOMAHAWK MAX WIFI (7E25) se admite, pero tiene un JRGB y tres JARGB.
+#[test]
+fn solo_se_dan_por_sabidos_los_conectores_de_los_modelos_comprobados() {
+    for serial in [SERIAL, "7E1200000000", "7E3000000000"] {
+        assert!(knows_connectors(serial), "{serial}");
+    }
+    assert!(Msi::open(FakeBoard::new(ON), "7E2523022001").is_ok());
+    for serial in ["7E2523022001", "7E2800000000", "7D0300000000", "", "+E27"] {
+        assert!(!knows_connectors(serial), "{serial}");
+    }
 }

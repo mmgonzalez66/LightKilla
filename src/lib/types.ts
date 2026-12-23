@@ -59,6 +59,8 @@ export interface State {
   unreachable: string[];
   /** No se ha podido buscar ningún aparato USB. */
   searchFailed: boolean;
+  /** Lo que hay en el PC y no se puede configurar, o no del todo: puede haber más luces que las de la lista. */
+  unsupported: string[];
   notices: string[];
 }
 

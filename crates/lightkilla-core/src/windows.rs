@@ -79,18 +79,34 @@ fn bios_value(name: &str) -> Option<String> {
     (status == ERROR_SUCCESS).then(|| from_wide(&text))
 }
 
+/// El dato sin espacios alrededor, o nada si es el relleno de una BIOS sin rellenar.
+fn filled(value: &str) -> &str {
+    let value = value.trim();
+    let blank = [
+        "To Be Filled By O.E.M.",
+        "Default string",
+        "System manufacturer",
+        "Not Applicable",
+    ];
+    match blank.iter().any(|b| value.eq_ignore_ascii_case(b)) {
+        true => "",
+        false => value,
+    }
+}
+
 /// «MSI PRO B650M-P» a partir de lo que declara la BIOS.
 fn short_board_name(maker: &str, product: &str) -> String {
     // El código interno entre paréntesis, como «(MS-7E27)», no dice nada a nadie.
-    let product = match product.trim().rsplit_once(" (") {
+    let product = match filled(product).rsplit_once(" (") {
         Some((name, code)) if code.ends_with(')') => name,
-        _ => product.trim(),
+        _ => filled(product),
     };
     if product.is_empty() {
         return "Placa base".into();
     }
-    let maker = match maker.split_whitespace().next() {
+    let maker = match filled(maker).split_whitespace().next() {
         Some("Micro-Star") => "MSI",
+        Some("ASUSTeK") => "ASUS",
         first => first.unwrap_or_default(),
     };
     format!("{maker} {product}").trim_start().to_string()
@@ -478,5 +494,13 @@ mod tests {
             "Placa base"
         );
         assert_eq!(name("", ""), "Placa base");
+        assert_eq!(
+            name("ASUSTeK COMPUTER INC.", "TUF GAMING B650-PLUS"),
+            "ASUS TUF GAMING B650-PLUS"
+        );
+        // Lo que dejan escrito las BIOS sin rellenar no es un nombre.
+        let blank = "To be filled by O.E.M.";
+        assert_eq!(name(blank, blank), "Placa base");
+        assert_eq!(name("Default string", "X570 Taichi"), "X570 Taichi");
     }
 }

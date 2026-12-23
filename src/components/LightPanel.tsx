@@ -393,7 +393,7 @@ interface RamProps {
 }
 
 /** Panel de la tarjeta «Memoria RAM», mientras no se sabe qué luces tiene. */
-export function RamPanel({ busy, ...access }: RamProps) {
+export function RamPanel({ busy, unsupported, ...access }: RamProps & { unsupported: string[] }) {
   const { ram, reading } = access;
   return (
     <aside className="panel" aria-label={RAM_NAME} inert={busy}>
@@ -405,10 +405,18 @@ export function RamPanel({ busy, ...access }: RamProps) {
       </header>
       <div className="panel-body">
         <RamAccess {...access} />
+        {unsupported.length > 0 && (
+          <section className="panel-section">
+            <Unsupported list={unsupported} />
+          </section>
+        )}
       </div>
     </aside>
   );
 }
+
+/** Lo que hay en el PC y no se puede configurar, o no del todo. */
+export const Unsupported = ({ list }: { list: string[] }) => list.map((text) => <p key={text} className="hint">{text}</p>);
 
 /** Lo que se puede hacer con la RAM según lo que se sabe de ella. También está en Ajustes. */
 export function RamAccess({ ram, reading, busy = false, onReadRam, onDriverSite }: RamProps) {
@@ -427,9 +435,10 @@ export function RamAccess({ ram, reading, busy = false, onReadRam, onDriverSite 
     return (
       <section className="panel-section">
         <p className="warn">
-          Falta PawnIO, el controlador con el que Windows deja hablar con la memoria RAM. Descárgalo de su página e
-          instálalo: al volver a esta ventana se comprobará solo.
+          Si tu memoria RAM tiene luces, hace falta PawnIO para saber si LightKilla las conoce: es el controlador con el
+          que Windows deja hablar con ella. Descárgalo de su página e instálalo; al volver a esta ventana se comprobará solo.
         </p>
+        <p className="hint">Si tu RAM no tiene luces, no lo instales: no cambiaría nada.</p>
         <button className="primary" onClick={onDriverSite}>
           Abrir pawnio.eu
         </button>

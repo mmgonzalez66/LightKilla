@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::feature::FeaturePort;
 use crate::model::{Driver, LightError};
-use crate::msi::Msi;
+use crate::msi::{Msi, knows_connectors};
 use crate::windows::{board_name, hid_entries};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,6 +53,8 @@ pub struct Unopened {
 pub struct Scan {
     pub found: Vec<Found>,
     pub unopened: Vec<Unopened>,
+    /// Lo que hay en el PC y no se puede configurar, o no del todo. No es un fallo.
+    pub unsupported: Vec<String>,
     /// Por qué no se ha podido buscar nada.
     pub failure: Option<LightError>,
 }
@@ -67,19 +69,42 @@ pub fn scan() -> Scan {
     };
     let mut scan = Scan::default();
     match open_first(&entries, open_board) {
-        Ok(Some((serial, driver))) => scan.found.push(Found {
-            device_id: format!("msi:{serial}"),
-            kind: Kind::Board,
-            name: board_name(),
-            driver: Box::new(driver),
-        }),
-        Ok(None) => {}
+        Ok(Some((serial, driver))) => {
+            let name = board_name();
+            if !knows_connectors(&serial) {
+                scan.unsupported.push(unsure_connectors(&name));
+            }
+            scan.found.push(Found {
+                device_id: format!("msi:{serial}"),
+                kind: Kind::Board,
+                name,
+                driver: Box::new(driver),
+            });
+        }
+        Ok(None) => scan.unsupported.push(no_board(&board_name())),
         Err(error) => scan.unopened.push(Unopened {
             name: board_name(),
             error,
         }),
     }
     scan
+}
+
+/// La placa del PC, por la BIOS, cuando ninguna interfaz es de una admitida. No dice «no es compatible»:
+/// puede serlo y que Windows no vea ahora su controlador.
+fn no_board(name: &str) -> String {
+    format!(
+        "{name}: no se ha encontrado en ella un controlador de luces compatible. LightKilla solo \
+         conoce algunas placas MSI."
+    )
+}
+
+/// Una placa admitida de un modelo del que no consta qué conectores tiene.
+fn unsure_connectors(name: &str) -> String {
+    format!(
+        "{name}: LightKilla no tiene comprobados los conectores de este modelo. En la lista puede \
+         faltar alguno o salir uno que la placa no tenga."
+    )
 }
 
 /// Un PC tiene una sola placa, aunque ella puede tener varias interfaces candidatas: vale la primera
@@ -213,6 +238,15 @@ mod tests {
         let wrong = || Err(LightError::WrongDevice("x".into()));
         assert_eq!(search(&[wrong(), wrong()]), (Ok(None), vec![0, 1]));
         assert_eq!(search(&[]), (Ok(None), vec![]));
+    }
+
+    #[test]
+    fn lo_no_compatible_se_nombra_sin_decir_que_sea_un_fallo() {
+        let text = no_board("ASUS TUF GAMING B650-PLUS");
+        assert!(text.starts_with("ASUS TUF GAMING B650-PLUS: no se ha encontrado"));
+        let text = unsure_connectors("MSI MAG Z790 TOMAHAWK MAX WIFI");
+        assert!(text.starts_with("MSI MAG Z790 TOMAHAWK MAX WIFI: "));
+        assert!(text.contains("puede faltar alguno"));
     }
 
     #[test]

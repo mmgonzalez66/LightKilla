@@ -14,5 +14,5 @@ pub mod update;
 pub mod windows;
 
 pub use model::{Driver, Effect, LightError, LightState, Look, OFF, Rgb};
-pub use msi::Msi;
+pub use msi::{Msi, knows_connectors};
 pub use port::HidPort;

@@ -1,5 +1,6 @@
 /** Motor simulado para ver la interfaz en el navegador (`pnpm dev`). Solo se carga en desarrollo
- *  y fuera de Tauri: ver main.tsx. Situaciones: `?mock=normal`, `vacio`, `sin-pawnio` (se instala al
+ *  y fuera de Tauri: ver main.tsx. Situaciones: `?mock=normal`, `vacio` (nada compatible), `otra-placa` (lo
+ *  mismo y sin PawnIO), `sin-comprobar` (una placa de conectores sin confirmar), `sin-pawnio` (se instala al
  *  abrir su página), `leyendo` (aún no se sabe qué RAM hay y se está buscando), `ram-sin-leer` y
  *  `ram-vacia` (tampoco, pero no se ha leído sola, como con un juego abierto), `fallo`, `sin-guardar`
  *  (la placa falla al guardar la primera vez), `mudo` (la placa no responde), `solo-mudo` (y no hay
@@ -25,6 +26,11 @@ const NOT_SAVED: DeviceError = {
   message: "El aparato no ha confirmado el cambio. Mira cómo ha quedado y vuelve a aplicarlo.",
 };
 const MUTE = `${BOARD}: El aparato no responde. Cierra otros programas de luces y vuelve a intentarlo.`;
+const OTHER_BOARD =
+  "ASUS TUF GAMING B650-PLUS: no se ha encontrado en ella un controlador de luces compatible. LightKilla solo conoce algunas placas MSI.";
+const UNSURE_BOARD = `${BOARD}: LightKilla no tiene comprobados los conectores de este modelo. En la lista puede faltar alguno o salir uno que la placa no tenga.`;
+const NO_RAM_HOST = "Memoria RAM: LightKilla solo puede configurarla en placas AMD.";
+const NO_RAM_LIGHTS = "Memoria RAM: no ha contestado ninguna luz que LightKilla conozca.";
 const BUSY = "El aparato está ocupado. Espera unos segundos y vuelve a intentarlo.";
 const NO_SERVICE = "No se ha podido abrir el servicio de actualizaciones. Reinicia el PC y vuelve a intentarlo.";
 
@@ -129,13 +135,15 @@ export function installMock() {
     vacio: "none",
     "solo-mudo": "none",
     "sin-pawnio": "driverMissing",
+    "otra-placa": "driverMissing",
     leyendo: "unread",
     "ram-sin-leer": "unread",
     "ram-vacia": "unread",
   };
   let ram: RamState = noRam[mode] ?? "ready";
+  const board = mode === "vacio" || mode === "otra-placa" ? [OTHER_BOARD] : mode === "sin-comprobar" ? [UNSURE_BOARD] : [];
   let readings = 0;
-  let lights = mode === "vacio" || mode === "solo-mudo" ? [] : ram === "ready" ? all.lights : all.lights.filter((l) => !isRam(l));
+  let lights = ["vacio", "solo-mudo", "otra-placa"].includes(mode) ? [] : ram === "ready" ? all.lights : all.lights.filter((l) => !isRam(l));
 
   const state = (): State =>
     structuredClone({
@@ -144,6 +152,7 @@ export function installMock() {
       ramReading: readings > 0,
       unreachable: mute ? [BOARD] : [],
       searchFailed: false,
+      unsupported: [...board, ...(ram === "none" ? [NO_RAM_HOST] : ram === "empty" ? [NO_RAM_LIGHTS] : [])],
       notices,
     });
   const update = (id: string, change: (l: Light) => Light) => {

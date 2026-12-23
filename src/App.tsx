@@ -123,7 +123,7 @@ const RESTARTING = "Nueva versión instalada: reiniciando LightKilla…";
 /** Lo que el aviso con botón sigue a la vista desde la última vez que el ratón se movió sobre él. */
 const POINTED_MS = 5000;
 
-const EMPTY: State = { lights: [], ram: "none", ramReading: false, unreachable: [], searchFailed: false, notices: [] };
+const EMPTY: State = { lights: [], ram: "none", ramReading: false, unreachable: [], searchFailed: false, unsupported: [], notices: [] };
 /** La RAM tiene tarjeta propia mientras no se sabe qué luces tiene. */
 const hasRamCard = ({ ram }: State) => ram === "unread" || ram === "reading" || ram === "driverMissing";
 /** Lo que se puede elegir, en el orden de las pestañas. */
@@ -253,7 +253,8 @@ export default function App() {
       const prev = stateRef.current;
       const lights = reuse(prev.lights, next.lights);
       const sameNotices = next.notices.join("\u0000") === prev.notices.join("\u0000");
-      const sameSearch = next.searchFailed === prev.searchFailed && next.unreachable.join("\u0000") === prev.unreachable.join("\u0000");
+      const seen = (s: State) => [...s.unreachable, "", ...s.unsupported].join("\u0000");
+      const sameSearch = next.searchFailed === prev.searchFailed && seen(next) === seen(prev);
       const sameRam = next.ram === prev.ram && next.ramReading === prev.ramReading;
       const now =
         lights === prev.lights && sameRam && sameNotices && sameSearch
@@ -856,6 +857,7 @@ export default function App() {
       ? { text: "Todas las luces están ocultas.", action: { label: "Abrir Ajustes", run: () => openSettings("luces") } }
       : {
           text: error ? "No se han podido buscar los componentes." : emptyText(state),
+          seen: error ? [] : state.unsupported,
           action: { label: "Volver a buscar", run: reread, busy: rereading },
         };
 
@@ -1040,7 +1042,7 @@ export default function App() {
             />
           )}
           {ramCard && selected === RAM_CARD && (
-            <RamPanel ram={ram} reading={reading} busy={busy} onReadRam={reread} onDriverSite={driverSite} />
+            <RamPanel ram={ram} unsupported={state.unsupported} reading={reading} busy={busy} onReadRam={reread} onDriverSite={driverSite} />
           )}
         </main>
       )}
@@ -1148,6 +1150,7 @@ export default function App() {
             initialSection={settingsSection}
             hidden={hidden}
             ram={ram}
+            unsupported={state.unsupported}
             reading={reading}
             busy={busy}
             onShow={(id) => void setHidden(id, false)}

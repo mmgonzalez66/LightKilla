@@ -126,7 +126,7 @@ export function outcome(
     mute(state.unreachable.filter((name) => !failed.has(name))),
     changes(draft, state.lights).length > 0 && "Quedan otros cambios sin aplicar",
   ].filter((s) => typeof s === "string");
-  const seenAll = !state.searchFailed && state.unreachable.length === 0;
+  const seenAll = !state.searchFailed && state.unreachable.length === 0 && state.unsupported.length === 0;
   const all = seenAll && (off ? state.lights.every(isOff) : !state.lights.some((l) => !l.hidden && isOff(l)));
   const head = partial
     ? `${off ? "Apagadas" : "Encendidas"} las demás luces`

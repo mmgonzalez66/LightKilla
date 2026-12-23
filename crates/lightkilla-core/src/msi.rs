@@ -11,6 +11,9 @@ const LEN: usize = 185;
 /// Byte que ordena guardar lo escrito.
 const SAVE: usize = 184;
 const OLDEST_MODEL: u16 = 0x7D03;
+/// Placas de las que consta que tienen justo los conectores de [`ZONES`]. Las demás admitidas se leen
+/// igual, pero pueden tener otros.
+const KNOWN_MODELS: [u16; 6] = [0x7E12, 0x7E16, 0x7E24, 0x7E26, 0x7E27, 0x7E30];
 const COMMON: usize = 74;
 /// Modo en el que otro programa maneja las luces LED a LED. En la zona común vale para toda la placa,
 /// y las demás zonas ya no dicen cómo se ven.
@@ -92,6 +95,18 @@ const MODES: [Mode; 21] = [
 ];
 
 type Report = [u8; LEN];
+
+/// El modelo de la placa: las cuatro primeras cifras de su número de serie.
+fn model(serial: &str) -> Option<u16> {
+    let digits = serial.get(..4)?;
+    let hex = digits.bytes().all(|b| b.is_ascii_hexdigit());
+    hex.then(|| u16::from_str_radix(digits, 16).ok()).flatten()
+}
+
+/// ¿Consta que la placa con ese número de serie tiene justo los conectores que se enseñan?
+pub fn knows_connectors(serial: &str) -> bool {
+    model(serial).is_some_and(|m| KNOWN_MODELS.contains(&m))
+}
 
 fn modes(zone: &Zone) -> impl Iterator<Item = &'static Mode> {
     let argb = zone.argb;
@@ -247,11 +262,7 @@ pub struct Msi<P> {
 impl<P: HidPort> Msi<P> {
     /// Comprueba que la placa es admitida; no escribe nada.
     pub fn open(port: P, serial: &str) -> Result<Self, LightError> {
-        let model = serial
-            .get(..4)
-            .filter(|m| m.bytes().all(|b| b.is_ascii_hexdigit()))
-            .and_then(|m| u16::from_str_radix(m, 16).ok());
-        if model.is_none_or(|m| m < OLDEST_MODEL) {
+        if model(serial).is_none_or(|m| m < OLDEST_MODEL) {
             return Err(LightError::WrongDevice(format!(
                 "modelo de placa no admitido (número de serie «{serial}»)"
             )));

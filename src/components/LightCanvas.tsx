@@ -21,7 +21,7 @@ interface Props {
   onSelect: (id: string) => void;
   onToggle: (id: string) => void;
   /** Lo que se dice cuando no hay nada que dibujar. */
-  empty: { text: string; busy?: boolean; action?: { label: string; run: () => void; busy?: boolean } };
+  empty: { text: string; seen?: string[]; busy?: boolean; action?: { label: string; run: () => void; busy?: boolean } };
 }
 
 const RESIZE_SETTLE_MS = 150;
@@ -194,6 +194,7 @@ export const LightCanvas = memo(function LightCanvas({ lights, ramCard, selected
           ) : (
             <p>{empty.text}</p>
           )}
+          {empty.seen?.map((text) => <p key={text} className="seen">{text}</p>)}
           {empty.action && (
             <BusyButton
               onClick={empty.action.run}

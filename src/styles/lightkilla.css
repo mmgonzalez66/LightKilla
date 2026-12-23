@@ -187,6 +187,9 @@ button[aria-busy="true"] { display: inline-flex; align-items: center; justify-co
 .chip-off, .canvas-empty { color: var(--text-2); }
 .chip-warn, .wn-fixed { color: color-mix(in srgb, var(--warning) 80%, var(--text)); }
 
+/* Lo que hay en el PC y no se puede configurar, debajo de «No se ha encontrado…». */
+.canvas-empty .seen { max-width: 56ch; font-size: var(--fs-sm); text-wrap: balance; }
+
 /* ------------------------------------------------------------- Ajustes */
 [data-ui] .dlg-card .panel-section { padding: 0; }
 .mem-item > button { flex: none; }
