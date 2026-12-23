@@ -181,7 +181,8 @@ impl Settings {
                  archivo anterior",
             ));
         }
-        write_whole(path, &serde_json::to_vec_pretty(self)?)
+        let data = serde_json::to_vec_pretty(self)?;
+        retry(|| write_whole(path, &data))
     }
 
     /// Pone nombre a una luz; uno vacío devuelve el de serie.
@@ -264,6 +265,19 @@ mod tests {
         let release = hold_briefly(&path, NOTHING);
         assert_eq!(Settings::load(&path), (sample(), None));
         release.join().unwrap();
+        assert_eq!(folder.files(), ["settings.json"]);
+    }
+
+    /// No todos los programas dejan que se sustituya lo que están leyendo.
+    #[test]
+    fn guardar_espera_a_quien_los_tiene_abiertos_un_momento() {
+        let folder = Folder::new("guardar-pasajero");
+        let path = folder.0.join("settings.json");
+        Settings::default().save(&path).unwrap();
+        let release = hold_briefly(&path, READING);
+        sample().save(&path).unwrap();
+        release.join().unwrap();
+        assert_eq!(Settings::load(&path), (sample(), None));
         assert_eq!(folder.files(), ["settings.json"]);
     }
 
