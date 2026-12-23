@@ -29,6 +29,9 @@ pub struct Settings {
     /// Luces cuyo último cambio falló cuando ya podía haberse escrito algo. Las de la RAM van en
     /// `ram_unsure`.
     pub unsaved: BTreeSet<String>,
+    /// Lo que se sabe guardado en cada luz de la placa: el último cambio verificado, mientras las
+    /// lecturas posteriores coincidan con él. Las de la RAM van en `ram_saved`.
+    pub board_saved: BTreeMap<String, Look>,
     /// Lo último que se leyó o cambió en la RAM, para enseñarlo mientras se vuelve a leer.
     pub ram: Vec<RamModule>,
     pub ram_checked: bool,
@@ -217,6 +220,7 @@ mod tests {
             names: [("msi:1/jrgb1".to_string(), "Tira".to_string())].into(),
             hidden: ["msi:1/jrgb2".to_string()].into(),
             last_on: [("msi:1/jrgb1".to_string(), look.clone())].into(),
+            board_saved: [("msi:1/jrgb1".to_string(), look.clone())].into(),
             ram_saved: [(0x71, look.clone())].into(),
             ram: vec![RamModule { module: 0x71, look }],
             ram_checked: true,
@@ -235,7 +239,13 @@ mod tests {
         assert_eq!(Settings::load(&path), (sample(), None));
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
         let json = fs::read_to_string(&path).unwrap();
-        for key in ["lastOn", "ramChecked", "ramUnsure", "ramSaved"] {
+        for key in [
+            "lastOn",
+            "boardSaved",
+            "ramChecked",
+            "ramUnsure",
+            "ramSaved",
+        ] {
             assert!(json.contains(&format!("\"{key}\"")), "{key}");
         }
     }
@@ -363,6 +373,21 @@ mod tests {
         let expected = Settings {
             ram_checked: true,
             ..Settings::default()
+        };
+        assert_eq!(Settings::load(&path), (expected, None));
+    }
+
+    /// La 0.2 no apuntaba lo guardado en la placa.
+    #[test]
+    fn los_ajustes_de_la_0_2_se_conservan() {
+        let folder = Folder::new("de-la-0-2");
+        let path = folder.0.join("settings.json");
+        let mut old = serde_json::to_value(sample()).unwrap();
+        assert!(old.as_object_mut().unwrap().remove("boardSaved").is_some());
+        fs::write(&path, old.to_string()).unwrap();
+        let expected = Settings {
+            board_saved: BTreeMap::new(),
+            ..sample()
         };
         assert_eq!(Settings::load(&path), (expected, None));
     }

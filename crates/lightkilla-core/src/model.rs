@@ -122,6 +122,15 @@ impl LightState {
         self.effects.iter().find(|e| e.id == id)
     }
 
+    /// ¿Se ven igual en esta luz? Solo cuenta lo que usa el efecto.
+    pub fn same(&self, a: &Look, b: &Look) -> bool {
+        let uses = |f: fn(&Effect) -> bool| self.effect(&a.effect).is_some_and(f);
+        a.effect == b.effect
+            && (!uses(|e| e.color) || a.color == b.color)
+            && (!uses(|e| e.brightness) || (a.brightness, a.length) == (b.brightness, b.length))
+            && (!uses(|e| e.speed) || a.speed == b.speed)
+    }
+
     /// Ajusta lo pedido a lo que la luz puede hacer. Lo que el efecto no admite, o no
     /// importa al apagar, se queda como está.
     pub fn fit(&self, want: &Look) -> Result<Look, LightError> {
@@ -251,8 +260,8 @@ pub trait Driver: Send {
     /// Escribe y guarda los cambios (clave y aspecto) y devuelve lo releído.
     fn apply(&mut self, changes: &[(String, Look)]) -> Result<Vec<LightState>, LightError>;
 
-    /// Luces cuyo último cambio falló: el próximo [`Driver::apply`] las envía aunque ya se vean como
-    /// se pide, porque puede que no se guardaran.
+    /// Luces que el próximo [`Driver::apply`] envía aunque ya se vean como se pide, porque no consta que
+    /// estén guardadas así.
     fn resend(&mut self, keys: &[String]);
 
     /// Si la última llamada a [`Driver::apply`] ha podido escribir algo, aunque haya fallado.
@@ -379,6 +388,28 @@ mod tests {
             state().fit(&want("nada")),
             Err(LightError::UnknownEffect("nada".into()))
         );
+    }
+
+    #[test]
+    fn same_solo_mira_lo_que_usa_el_efecto() {
+        let light = state();
+        let same = |effect: &str, change: fn(&mut Look)| {
+            let mut other = want(effect);
+            change(&mut other);
+            light.same(&want(effect), &other)
+        };
+        for (effect, color, brightness, length, speed) in [
+            ("static", false, false, false, true),
+            ("wave", true, false, false, false),
+            (OFF, true, true, true, true),
+        ] {
+            assert!(same(effect, |_| ()), "{effect}");
+            assert!(!same(effect, |l| l.effect = "otro".into()), "{effect}");
+            assert_eq!(same(effect, |l| l.color = Rgb::WHITE), color, "{effect}");
+            assert_eq!(same(effect, |l| l.brightness = 90), brightness, "{effect}");
+            assert_eq!(same(effect, |l| l.length = 9), length, "{effect}");
+            assert_eq!(same(effect, |l| l.speed = 90), speed, "{effect}");
+        }
     }
 
     #[test]

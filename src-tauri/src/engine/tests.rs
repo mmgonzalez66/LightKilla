@@ -83,7 +83,7 @@ struct Device {
 enum Call {
     /// Aparato y claves.
     Apply(&'static str, Vec<String>),
-    /// Lo que se manda reenviar aunque ya se vea como se pide.
+    /// Lo que se reenvía aunque ya se vea como se pide.
     Resend(&'static str, Vec<String>),
     Ram(RamRequest),
 }
@@ -252,6 +252,7 @@ impl Hardware for FakeHardware {
             driver: Box::new(FakeDriver {
                 hw: self.clone(),
                 id: d.id,
+                resend: vec![],
             }),
         });
         Scan {
@@ -280,6 +281,7 @@ impl Hardware for FakeHardware {
 struct FakeDriver {
     hw: FakeHardware,
     id: &'static str,
+    resend: Vec<String>,
 }
 
 impl FakeDriver {
@@ -298,8 +300,23 @@ impl Driver for FakeDriver {
     }
 
     fn apply(&mut self, changes: &[(String, Look)]) -> Result<Vec<LightState>, LightError> {
+        let resend = std::mem::take(&mut self.resend);
+        let resent: Vec<String> = self.device(|d| {
+            let same = |key: &String| {
+                let light = d.lights.iter().find(|l| l.key == *key)?;
+                let (_, want) = changes.iter().find(|(k, _)| k == key)?;
+                light
+                    .same(&light.fit(want).ok()?, &light.look)
+                    .then_some(())
+            };
+            let resent = resend.iter().filter(|key| same(key).is_some());
+            resent.cloned().collect()
+        });
         {
             let mut world = self.hw.world();
+            if !resent.is_empty() {
+                world.calls.push(Call::Resend(self.id, resent));
+            }
             let keys = changes.iter().map(|(key, _)| key.clone()).collect();
             world.calls.push(Call::Apply(self.id, keys));
             world.copy_on_apply = fs::read(world.data.join("copias").join("placa.bin")).ok();
@@ -326,10 +343,7 @@ impl Driver for FakeDriver {
     }
 
     fn resend(&mut self, keys: &[String]) {
-        self.hw
-            .world()
-            .calls
-            .push(Call::Resend(self.id, keys.to_vec()));
+        self.resend = keys.to_vec();
     }
 
     fn may_have_written(&self) -> bool {
@@ -2055,6 +2069,9 @@ const SERIAL: &str = "7E2700000000";
 const DARK_BOARD: &[u8] =
     include_bytes!("../../../docs/estado-original-2026-12-21/placa-apagada.bin");
 
+const LIT_BOARD: &[u8] =
+    include_bytes!("../../../docs/estado-original-2026-12-21/placa-encendida.bin");
+
 /// Una placa con sus dos memorias.
 #[derive(Clone)]
 struct Board(Arc<Mutex<Memories>>);
@@ -2186,6 +2203,76 @@ fn un_efecto_que_ya_no_se_puede_poner_no_detiene_a_las_demas_luces() {
         assert!(error.message.contains(name), "{error:?}");
         assert!(!error.message.contains("No se ha cambiado"), "{error:?}");
     }
+}
+
+/// Si no, al encender el PC volvería lo que hay en la memoria permanente.
+#[test]
+fn lo_leido_en_la_placa_no_cuenta_como_guardado() {
+    let data = Folder::new("placa-sin-guardar");
+    // Otro programa la ha apagado sin guardar.
+    let board = Board::new(&[]);
+    board.memories().saved = LIT_BOARD.to_vec();
+    let mut engine = board.engine(&data);
+    let lights = engine.get_state().lights;
+    assert!(lights.iter().all(|l| l.look.is_off()));
+    let put_out = |engine: &Engine<RealDrivers>| {
+        let result = engine.apply_looks(all_off(&lights)).unwrap();
+        assert_eq!(result.errors, []);
+        std::mem::take(&mut board.memories().sent)
+    };
+    assert_eq!(put_out(&engine), 2);
+    for at in [1, 134, 31, 42] {
+        let saved = &board.memories().saved;
+        assert_eq!(saved[at..at + 4], [1, 0, 0, 0], "{at}");
+    }
+    // Ya consta, también al volver a abrir la app.
+    assert_eq!(put_out(&engine), 0);
+    engine = board.engine(&data);
+    assert_eq!(put_out(&engine), 0);
+
+    // Otro programa la enciende y la vuelve a apagar: puede haber guardado solo lo primero.
+    for color in [255, 0] {
+        board.memories().now[2] = color;
+        engine.get_state();
+    }
+    assert_eq!(put_out(&engine), 2);
+    assert_eq!(put_out(&engine), 0);
+}
+
+#[test]
+fn solo_se_reenvia_lo_que_no_consta_guardado() {
+    let pc = Pc::new("reenviar");
+    let both = |first: Change| vec![first, off("msi:1/jrgb2")];
+    pc.hw.world().devices[0].lights[1].look = look(OFF, RED);
+    let red = || change("msi:1/jrgb1", look("static", RED));
+    assert_eq!(pc.apply(both(red())).errors, []);
+    let keys = |keys: &[&str]| keys.iter().map(ToString::to_string).collect::<Vec<_>>();
+    let all = keys(&["jrgb1", "jrgb2"]);
+    let sent = Call::Apply(BOARD, all.clone());
+    assert_eq!(pc.hw.calls(), [Call::Resend(BOARD, all.clone()), sent]);
+
+    // Guardadas las dos: lo que cambia ya se envía sin pedirlo.
+    for color in [RED, BLUE] {
+        let changes = both(change("msi:1/jrgb1", look("static", color)));
+        assert_eq!(pc.apply(changes).errors, []);
+        assert_eq!(pc.hw.calls(), [Call::Apply(BOARD, all.clone())]);
+    }
+}
+
+/// Lo de otro programa se conserva, pero no se guarda por él.
+#[test]
+fn un_efecto_ajeno_de_la_placa_no_se_reenvia() {
+    let data = Folder::new("placa-ajena");
+    let board = Board::new(&[(31, &[30, 255, 0, 0, 0x28])]);
+    let engine = board.engine(&data);
+    let lights = engine.get_state().lights;
+    let kept: Vec<Light> = lights
+        .into_iter()
+        .filter(|l| l.look.effect == "fx-30")
+        .collect();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(engine.apply_looks(all_back(&kept)).unwrap().errors, []);
+    assert_eq!(board.memories().sent, 0);
 }
 
 /// Los ajustes con los que se genera el ejemplo.

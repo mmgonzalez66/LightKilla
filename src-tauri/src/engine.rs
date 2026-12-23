@@ -598,7 +598,7 @@ impl<H: Hardware> Engine<H> {
             } = found;
             memory.names.insert(id.clone(), name.clone());
             let read = match wanted.remove(&id) {
-                None => driver.read(),
+                None => read_usb(&mut *driver, &id, &mut memory.settings),
                 Some(changes) => {
                     let settings = &mut memory.settings;
                     let (read, failures) = self.change(&mut *driver, &id, changes, settings);
@@ -637,7 +637,7 @@ impl<H: Hardware> Engine<H> {
         mut changes: Changes,
         settings: &mut Settings,
     ) -> (Result<Vec<LightState>, LightError>, Vec<String>) {
-        let lights = match driver.read() {
+        let lights = match read_usb(driver, id, settings) {
             Ok(lights) => lights,
             // Sin saber cómo está no se escribe.
             Err(error) => return (Err(error.clone()), vec![error.to_string()]),
@@ -648,20 +648,27 @@ impl<H: Hardware> Engine<H> {
         if changes.is_empty() {
             return (Ok(lights), failures);
         }
-        let failed: Vec<String> = changes
-            .iter()
-            .map(|(key, _)| key.clone())
-            .filter(|key| settings.unsaved.contains(&light_id(id, key)))
-            .collect();
-        if !failed.is_empty() {
-            driver.resend(&failed);
-        }
+        // Aunque ya se vean así: pudo fallar al guardarse o haberlo dejado otro programa solo en la
+        // memoria temporal, y al encender el PC volvería lo anterior.
+        let doubtful = |(key, look): &&(String, Look)| {
+            let id = light_id(id, key);
+            let known = look.is_foreign() || settings.board_saved.contains_key(&id);
+            !known || settings.unsaved.contains(&id)
+        };
+        let resend = changes.iter().filter(doubtful);
+        let resend: Vec<String> = resend.map(|(key, _)| key.clone()).collect();
+        driver.resend(&resend);
         let result = self.keep_copy(driver).and_then(|()| driver.apply(&changes));
         match result {
             Ok(lights) => {
                 remember_lit(settings, id, &lights);
-                for (key, _) in &changes {
-                    settings.unsaved.remove(&light_id(id, key));
+                let done = |light: &&LightState| changes.iter().any(|(key, _)| *key == light.key);
+                for light in lights.iter().filter(done) {
+                    let id = light_id(id, &light.key);
+                    settings.unsaved.remove(&id);
+                    if !light.look.is_foreign() {
+                        settings.board_saved.insert(id, light.look.clone());
+                    }
                 }
                 (Ok(lights), failures)
             }
@@ -671,7 +678,7 @@ impl<H: Hardware> Engine<H> {
                     let ids = changes.iter().map(|(key, _)| light_id(id, key));
                     settings.unsaved.extend(ids);
                 }
-                (driver.read(), failures)
+                (read_usb(driver, id, settings), failures)
             }
         }
     }
@@ -963,6 +970,23 @@ fn remember_lit(settings: &mut Settings, device: &str, lights: &[LightState]) {
         let id = light_id(device, &light.key);
         settings.last_on.insert(id, light.look.clone());
     }
+}
+
+/// Lee un aparato USB. En las luces que haya cambiado otro programa deja de constar lo guardado.
+fn read_usb(
+    driver: &mut dyn Driver,
+    id: &str,
+    settings: &mut Settings,
+) -> Result<Vec<LightState>, LightError> {
+    let lights = driver.read()?;
+    for light in &lights {
+        let id = light_id(id, &light.key);
+        let saved = settings.board_saved.get(&id);
+        if saved.is_some_and(|saved| !light.same(saved, &light.look)) {
+            settings.board_saved.remove(&id);
+        }
+    }
+    Ok(lights)
 }
 
 /// Quita los cambios que no se pueden hacer y los explica, para que no detengan a los demás: los de
