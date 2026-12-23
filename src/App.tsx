@@ -900,7 +900,7 @@ export default function App() {
         <div className="actions">
           {showUpdatePill(updates.info) && (
             <button className="update-pill" onClick={() => openSettings("actualizaciones")} title="Ver en Ajustes">
-              Nueva versión v{updates.info!.latest} disponible
+              <span>Nueva versión v{updates.info!.latest} disponible</span>
             </button>
           )}
           <button

@@ -180,6 +180,10 @@ button[aria-busy="true"] { display: inline-flex; align-items: center; justify-co
 :root:has(.dlg-backdrop) .app .toasts {
   left: 24px; right: 112px; width: auto; max-width: none; transform: none; translate: none; align-items: flex-start;
 }
+/* Los textos sobre su propio tinte no llegaban a 4,5:1 en los temas claros: van sobre liso. */
+.error, .warn, .toast.error { background: var(--surface); }
+.chip-off, .canvas-empty { color: var(--text-2); }
+.chip-warn, .wn-fixed { color: color-mix(in srgb, var(--warning) 80%, var(--text)); }
 
 /* ------------------------------------------------------------- Ajustes */
 [data-ui] .dlg-card .panel-section { padding: 0; }
@@ -192,6 +196,8 @@ button[aria-busy="true"] { display: inline-flex; align-items: center; justify-co
    se acerca al color del texto, y el error va sobre liso, como los avisos de Vision. */
 .update-pill, .wn-chip, .wn-new { color: color-mix(in srgb, var(--accent) 70%, var(--text)); }
 .dlg-error { background: var(--surface); }
+/* En un elemento propio, que Anime endereza (inclina la barra entera). */
+.update-pill > span { display: block; overflow: hidden; text-overflow: ellipsis; }
 
 /* ------------------------------------------------ Ventanas muy estrechas */
 /* Con el panel debajo del lienzo, que los avisos tampoco tapen lo último (App.css solo deja sitio
