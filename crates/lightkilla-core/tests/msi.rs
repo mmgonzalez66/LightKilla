@@ -633,8 +633,8 @@ fn solo_se_dan_por_sabidos_los_conectores_de_los_modelos_comprobados() {
     for serial in [SERIAL, "7E1200000000", "7E3000000000"] {
         assert!(knows_connectors(serial), "{serial}");
     }
-    assert!(Msi::open(FakeBoard::new(ON), "7E2523022001").is_ok());
-    for serial in ["7E2523022001", "7E2800000000", "7D0300000000", "", "+E27"] {
+    assert!(Msi::open(FakeBoard::new(ON), "7E2500000000").is_ok());
+    for serial in ["7E2500000000", "7E2800000000", "7D0300000000", "", "+E27"] {
         assert!(!knows_connectors(serial), "{serial}");
     }
 }
