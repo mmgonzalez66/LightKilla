@@ -231,3 +231,23 @@ button[aria-busy="true"] { display: inline-flex; align-items: center; justify-co
 @media (prefers-reduced-motion: reduce) {
   .canvas.animate .led-group { transition: none; }
 }
+
+/* ------------------------------------- Temas de contraste de Windows */
+/* Sustituyen todos los fondos: se perdían los colores, si un interruptor está encendido y qué está
+   elegido. Solo con los colores del sistema. */
+@media (forced-colors: active) {
+  [data-ui] .swatches .swatch, .monitor.lit .monitor-screen::after { forced-color-adjust: none; }
+  [data-ui] .swatches .swatch { border-color: ButtonText; }
+  [data-ui] .swatches .swatch[aria-checked="true"] { outline: 3px solid Highlight; outline-offset: 2px; }
+  [data-ui] .toggle .toggle-track { forced-color-adjust: none; background: ButtonFace; border: 1px solid ButtonText; }
+  [data-ui] .toggle .toggle-track::after { background: ButtonText; top: 1px; left: 1px; }
+  [data-ui] .toggle:not(.disabled) input:checked + .toggle-track { background: Highlight; border-color: Highlight; }
+  [data-ui] .toggle:not(.disabled) input:checked + .toggle-track::after { background: HighlightText; }
+  [data-ui] .slider input[type="range"] { forced-color-adjust: none; --track: ButtonText; --accent: Highlight; }
+  [data-ui] .monitor:not(:focus-visible) { outline: 1px solid CanvasText; }
+  /* Por fuera: en Anime, por dentro la tapa el dibujo de la tarjeta. */
+  [data-ui] .monitor.selected:not(:focus-visible) { outline: 3px solid Highlight; outline-offset: 2px; }
+  [data-ui] :is(.tab.active, .settings-tab[aria-selected="true"], .segmented button.active, .tp-card.selected):not(:focus-visible) {
+    outline: 3px solid Highlight; outline-offset: -3px;
+  }
+}
