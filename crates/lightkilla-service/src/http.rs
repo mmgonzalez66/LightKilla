@@ -22,10 +22,11 @@ use windows_sys::Win32::Networking::WinHttp::{
 };
 use windows_sys::core::{BOOL, w};
 
-/// Lo más que se espera a un texto. Los dos de una versión caben en los 90 segundos que espera la app.
-pub const TEXT_TIME: Duration = Duration::from_secs(40);
-/// Lo más que se espera a saber adónde manda una dirección.
+/// Lo más que se espera a saber adónde manda una dirección. Con los dos textos de una versión, cabe en los
+/// 90 segundos que espera la app.
 pub const REDIRECT_TIME: Duration = Duration::from_secs(15);
+/// Lo más que se espera a un texto.
+pub const TEXT_TIME: Duration = Duration::from_secs(35);
 /// Lo más que se espera a un archivo.
 pub const DOWNLOAD_TIME: Duration = Duration::from_secs(10 * 60);
 /// Lo que se espera por operación: encontrar el servidor, conectar, mandar la petición y recibir cada
@@ -75,7 +76,8 @@ pub fn text(url: &str, limit: usize) -> Result<Option<Vec<u8>>, String> {
     text_from(Address::new(url)?, limit, limits)
 }
 
-/// Adónde manda `url`, sin llegar a ir. `None` si no manda a ningún sitio.
+/// Adónde manda `url`, sin llegar a ir. `None` si no manda a ningún sitio o no se ha podido saber. Solo es
+/// un error si GitHub pide que se le deje tranquilo.
 pub fn redirect(url: &str) -> Result<Option<String>, String> {
     let limits = Limits {
         step: STEP,
@@ -103,15 +105,15 @@ fn text_from(address: Address, limit: usize, limits: Limits) -> Result<Option<Ve
 }
 
 fn redirect_from(address: Address, limits: Limits) -> Result<Option<String>, String> {
-    within(limits.total, move || {
+    let answer = within(limits.total, move || {
         let response = Response::open(&address, limits.step, Ask::Redirect)?;
-        match response.status()? {
-            300..=399 => Ok(response.location()),
-            200 | 404 => Ok(None),
-            // Como un 429: si GitHub pide calma, no se le pregunta nada más.
-            status => Err(refused(status)),
-        }
-    })
+        Ok((response.status()?, response.location()))
+    });
+    match answer {
+        Ok((300..=399, there)) => Ok(there),
+        Ok((status @ (429 | 503), _)) => Err(refused(status)),
+        _ => Ok(None),
+    }
 }
 
 fn download_from(address: Address, to: &Path, limit: u64, limits: Limits) -> Result<(), String> {
@@ -617,12 +619,36 @@ mod tests {
             let answer = format!("HTTP/1.1 {head}\r\nContent-Length: 0\r\n\r\n");
             redirect_from(says(&answer), PATIENT)
         };
-        for head in ["200 OK", "404 Not Found", "302 Found", &long] {
+        for head in [
+            "200 OK",
+            "404 Not Found",
+            "302 Found",
+            &long,
+            // No admite este tipo de petición.
+            "403 Forbidden",
+            "405 Method Not Allowed",
+            "501 Not Implemented",
+        ] {
             assert_eq!(asked(head), Ok(None), "{head}");
         }
         for head in ["429 Too Many Requests", "503 Service Unavailable"] {
             assert!(asked(head).unwrap_err().contains(&head[..3]), "{head}");
         }
+    }
+
+    /// Solo ahorra trabajo. Si contara como un fallo, donde algo no deje pasar este tipo de petición no se
+    /// actualizaría nunca.
+    #[test]
+    fn si_no_contesta_adonde_manda_tampoco_es_un_fallo() {
+        let hurried = Limits {
+            total: Duration::from_millis(300),
+            ..PATIENT
+        };
+        assert_eq!(
+            redirect_from(server(NEVER, vec![vec![]]), hurried),
+            Ok(None)
+        );
+        assert_eq!(redirect_from(says("nada"), PATIENT), Ok(None));
     }
 
     /// Con un plazo tan corto, Windows tarda entre dos y cuatro segundos en darse cuenta.

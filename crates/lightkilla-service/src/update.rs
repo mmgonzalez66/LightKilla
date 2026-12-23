@@ -109,7 +109,7 @@ pub fn serve(args: &[String]) -> u32 {
 
 /// La red, el instalador y el registro de Windows, para poder probar el recorrido sin ellos.
 trait Outside {
-    /// Adónde manda `url`, sin ir.
+    /// Adónde manda `url`, sin ir. `None` si no se sabe.
     fn redirect(&self, url: &str) -> Result<Option<String>, String>;
     fn text(&self, url: &str, limit: usize) -> Result<Option<Vec<u8>>, String>;
     fn download(&self, url: &str, to: &Path, limit: u64) -> Result<(), String>;
@@ -289,7 +289,7 @@ impl<T: Outside> Updater<T> {
     }
 
     /// La última publicada, según adónde manda GitHub: es una sola petición sin contenido. No va
-    /// firmado, así que solo sirve para saber si hay que mirar más. `None` si no se entiende.
+    /// firmado, así que solo sirve para saber si hay que mirar más. `None` si no se sabe.
     fn newest(&self) -> Result<Option<Version>, String> {
         let url = format!("{RELEASES}/latest/download/SHA256SUMS");
         let version = |there: String| {
@@ -1587,8 +1587,8 @@ mod tests {
         attend(&scene, "La descarga se ha cortado.", 2, 3);
         attend(&scene, "La descarga se ha cortado.", 2, 0);
         a_week_later(&scene);
-        scene.fake.newest = Err("Sin conexión.".into());
-        attend(&scene, "Sin conexión.", 2, 0);
+        scene.fake.newest = Err("Respuesta 429.".into());
+        attend(&scene, "Respuesta 429.", 2, 0);
         scene.fake.newest = Ok(None);
         scene.fake.sums = Err("Sin conexión.".into());
         attend(&scene, "Sin conexión.", 2, 1);
@@ -2358,7 +2358,7 @@ mod tests {
     /// esperar antes de tiempo.
     #[test]
     fn cada_peticion_cabe_en_lo_que_se_la_espera() {
-        let check = 2 * http::TEXT_TIME;
+        let check = http::REDIRECT_TIME + 2 * http::TEXT_TIME;
         // Se insiste al mirar si se ha copiado y al volver atrás.
         let in_use = 2 * TRIES_IN_USE * PAUSE_IN_USE;
         let longest = check + http::DOWNLOAD_TIME + INSTALL_TIME + in_use;
@@ -2408,7 +2408,8 @@ mod tests {
                 assert_eq!(ended.is_err(), closed);
 
                 scene.fake.automatic = false;
-                scene.fake.newest = Err("Sin conexión.".into());
+                scene.fake.newest = Ok(None);
+                scene.fake.sums = Err("Sin conexión.".into());
                 let (left, version) = match reached == STEPS.len() {
                     true => (NEW, "0.3.0"),
                     false => (OLD, "0.2.0"),
