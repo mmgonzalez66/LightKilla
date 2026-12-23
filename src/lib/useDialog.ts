@@ -1,7 +1,24 @@
-import { useEffect, useRef, useState } from "react";
+import { type MouseEvent, type PointerEvent, useEffect, useRef, useState } from "react";
+
+/** Lo que lleva el fondo de un diálogo: lo cierra un clic que empieza y acaba en él. Si se selecciona texto
+ *  del diálogo y se suelta fuera, el clic también le llega. */
+export function useBackdrop(onClose: () => void) {
+  const pressed = useRef(false);
+  return {
+    onPointerDown: (e: PointerEvent) => {
+      pressed.current = e.target === e.currentTarget;
+    },
+    onClick: (e: MouseEvent) => {
+      if (pressed.current && e.target === e.currentTarget) onClose();
+    },
+  };
+}
 
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+
+const focusables = (root: Element | null) =>
+  root ? [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((i) => i.offsetParent !== null) : [];
 
 /** Pila de diálogos abiertos: solo el de arriba atiende el teclado. */
 const open: symbol[] = [];
@@ -54,20 +71,18 @@ export function useDialog<T extends HTMLElement>(onClose: () => void) {
         e.preventDefault();
         close.current();
       } else if (e.key === "Tab" && el) {
-        const items = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((i) => i.offsetParent !== null);
-        if (items.length === 0) return;
-        const first = items[0];
-        const last = items[items.length - 1];
-        if (!el.contains(document.activeElement)) {
-          e.preventDefault();
-          first.focus();
-        } else if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
+        // Los avisos se ven por encima: tras el último control del diálogo, el Tab pasa por ellos.
+        const groups = [focusables(el), focusables(document.querySelector(".toasts"))].filter((g) => g.length > 0);
+        const at = document.activeElement as HTMLElement;
+        const mine = groups.findIndex((g) => g.includes(at));
+        const next = groups[(mine + (e.shiftKey ? groups.length - 1 : 1)) % groups.length];
+        let to: HTMLElement | undefined;
+        if (mine < 0) to = el.contains(at) ? undefined : groups[0]?.[0];
+        else if (e.shiftKey && at === groups[mine][0]) to = next[next.length - 1];
+        else if (!e.shiftKey && at === groups[mine][groups[mine].length - 1]) to = next[0];
+        if (!to) return;
+        e.preventDefault();
+        to.focus();
       }
     };
     window.addEventListener("keydown", onKey, true);

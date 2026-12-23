@@ -175,6 +175,11 @@ button[aria-busy="true"] { display: inline-flex; align-items: center; justify-co
 .action-bar .spinner { flex: none; box-sizing: border-box; color: var(--text-2); }
 /* Sin luces no hay panel al lado: los avisos van en el centro de la ventana. */
 .content:not(:has(.panel)) ~ .toasts { left: 50%; }
+/* Con un diálogo abierto, a la izquierda y sin llegar a su botón de cerrar, que en la ventana más
+   pequeña queda justo debajo. */
+:root:has(.dlg-backdrop) .app .toasts {
+  left: 24px; right: 112px; width: auto; max-width: none; transform: none; translate: none; align-items: flex-start;
+}
 
 /* ------------------------------------------------------------- Ajustes */
 [data-ui] .dlg-card .panel-section { padding: 0; }

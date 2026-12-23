@@ -1,4 +1,4 @@
-import { useDialog } from "../lib/useDialog";
+import { useBackdrop, useDialog } from "../lib/useDialog";
 import "./dialogs.css";
 
 const KEYS: [string[], string][] = [
@@ -15,16 +15,16 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   const ref = useDialog<HTMLDivElement>(onClose);
 
   return (
-    <div className="dlg-backdrop" onClick={onClose}>
+    <div className="dlg-backdrop" {...useBackdrop(onClose)}>
       <div
         ref={ref}
         className="dlg"
         role="dialog"
         aria-modal="true"
         aria-labelledby="keys-title"
-        onClick={(e) => e.stopPropagation()}
       >
-        <div className="dlg-body keys-body">
+        {/* Enfocable: con mucho zoom no cabe entera, y es la única forma de desplazarla con el teclado. */}
+        <div className="dlg-body keys-body" tabIndex={0} role="region" aria-labelledby="keys-title">
           <div>
             <h2 id="keys-title">Atajos de teclado</h2>
             <ul className="keys">

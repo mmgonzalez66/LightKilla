@@ -1,6 +1,6 @@
 import { Fragment, useRef, useState, type ReactNode } from "react";
 import type { ChangelogEntry } from "../lib/changelog";
-import { useDialog } from "../lib/useDialog";
+import { useBackdrop, useDialog } from "../lib/useDialog";
 import "./dialogs.css";
 import "./whatsnew.css";
 
@@ -41,14 +41,13 @@ export function WhatsNew({ entries: recent, all, mode: initial, onClose }: {
   const entries = update ? recent : (all ?? recent);
 
   return (
-    <div className="dlg-backdrop stack" onClick={(e) => { e.stopPropagation(); onClose(); }}>
+    <div className="dlg-backdrop stack" {...useBackdrop(onClose)}>
       <div
         ref={ref}
         className="dlg wn dlg-md"
         role="dialog"
         aria-modal="true"
         aria-labelledby="wn-title"
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="dlg-head">
           <div>

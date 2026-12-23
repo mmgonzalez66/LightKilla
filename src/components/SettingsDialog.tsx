@@ -7,7 +7,7 @@ import { IconBulb, IconKind } from "./icons";
 import { RamAccess } from "./LightPanel";
 import { ThemeGallery } from "./ThemePicker";
 import { WhatsNew } from "./WhatsNew";
-import { useDialog } from "../lib/useDialog";
+import { useBackdrop, useDialog } from "../lib/useDialog";
 import { useSlidingIndicator } from "../lib/useSlidingIndicator";
 import { useTheme } from "../lib/theme";
 import { UI_STYLES, useUiStyle } from "../lib/uiStyle";
@@ -182,14 +182,13 @@ export function SettingsDialog({
   const active = SETTINGS_SECTIONS.find((s) => s.id === section) ?? SETTINGS_SECTIONS[0];
 
   return (
-    <div className="dlg-backdrop" onClick={onClose}>
+    <div className="dlg-backdrop" {...useBackdrop(onClose)}>
       <div
         ref={ref}
         className="dlg dlg-settings"
         role="dialog"
         aria-modal="true"
         aria-labelledby="settings-title"
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="dlg-head">
           <div>
@@ -231,10 +230,10 @@ export function SettingsDialog({
             tabIndex={0}
             aria-labelledby={`settings-tab-${section}`}
           >
-            <header className="settings-panel-head">
+            <div className="settings-panel-head">
               <h3>{active.label}</h3>
               <p>{active.description}</p>
-            </header>
+            </div>
 
             {section === "apariencia" && (
               <>
