@@ -70,9 +70,18 @@ function Get-Outcome([string]$name) {
     "$($found.State) $($found.ExitCode) $($found.ServiceSpecificExitCode)"
 }
 
-# Le da una orden al servicio de las actualizaciones cuando está libre: la app también lo usa por su cuenta.
+# La tarea salta sola cada pocos minutos y al conectarse a la red: se cruzaría con lo que hace la prueba. El
+# servicio puede estar trabajando todavía, por ella o por la app, que también lo usa por su cuenta.
+function Disable-UpdateTask {
+    Disable-ScheduledTask -TaskPath '\' -TaskName $task | Out-Null
+    Wait-For 'la tarea se desactiva y el servicio está libre' 90 { (Get-Outcome LightKillaActualizar) -like 'Stopped *' }
+}
+
+function Enable-UpdateTask { Enable-ScheduledTask -TaskPath '\' -TaskName $task | Out-Null }
+
+# Le da una orden al servicio de las actualizaciones. La tarea se queda desactivada.
 function Send-Order([string[]]$order) {
-    Wait-For "el servicio está libre para «$order»" 90 { (Get-Outcome LightKillaActualizar) -like 'Stopped *' }
+    Disable-UpdateTask
     sc.exe start LightKillaActualizar @order | Out-Null
     Assert-Equal "el servicio recibe «$order»" $LASTEXITCODE 0
 }
@@ -86,7 +95,8 @@ function Start-UpdateTask {
     }
 }
 
-# Por qué ha fallado lo último que ha hecho el servicio de las actualizaciones. Nada, si ha ido bien.
+# Por qué ha fallado lo último que ha hecho el servicio de las actualizaciones. Nada, si ha ido bien. Con la orden
+# de la tarea acaba con un 0 aunque falle: solo se sabe por aquí.
 function Get-UpdateError { (Get-Content $status -Raw -Encoding UTF8 | ConvertFrom-Json).error }
 
 function Install-App([string]$arguments = '/S', [int]$code = 0) {
@@ -110,9 +120,9 @@ function Assert-Installed([string]$version) {
     Assert-Equal 'la tarea: cuenta, activada y orden' `
         "$($found.Principal.UserId), $($found.Settings.Enabled), $order" `
         'SYSTEM, True, %SystemRoot%\System32\sc.exe start LightKillaActualizar programada'
-    Assert-Equal 'la tarea: al encender y cada cierto tiempo' `
+    Assert-Equal 'la tarea: al encender, al conectarse a la red y cada cierto tiempo' `
         (($found.Triggers.CimClass.CimClassName | Sort-Object) -join ', ') `
-        'MSFT_TaskBootTrigger, MSFT_TaskTimeTrigger'
+        'MSFT_TaskBootTrigger, MSFT_TaskEventTrigger, MSFT_TaskTimeTrigger'
     # Su dueño, el sistema, los administradores y los usuarios: `120089` es verla y `1f01ff`, todo.
     Assert-Equal 'la tarea: permisos' (Get-TaskPermissions) `
         'S-1-3-4 120089, S-1-5-18 1f01ff, S-1-5-32-544 1f01ff, S-1-5-32-545 120089'
@@ -123,14 +133,16 @@ function Assert-Installed([string]$version) {
 
 function Open-App {
     $opened = Start-Process $app -PassThru
-    Start-Sleep -Seconds 5
+    # Al abrirse pregunta al servicio si hay otra versión, y no puede ser justo mientras se instala.
+    Start-Sleep -Seconds 15
     Assert-Equal 'la app se abre y sigue abierta' $opened.HasExited $false
     $opened
 }
 
 # Actualiza como lo hace el servicio: con la cuenta del sistema, que no tiene escritorio, y su carpeta
-# para lo temporal. Da el código con el que acaba el instalador.
+# para lo temporal. Da el código con el que acaba el instalador. Si instala, deja la tarea activada otra vez.
 function Update-App {
+    Disable-UpdateTask
     $temporary = "$folder\actualizaciones"
     $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\cmd.exe" `
         -Argument "/d /c `"set TEMP=$temporary&& set TMP=$temporary&& `"$Nuevo`" /S /UPDATE`""
@@ -232,19 +244,23 @@ try {
     $nonce = '0123456789abcdef'
     # `copy` da un 1 también si el archivo está en uso: la app está cerrada y estos dos no existen.
     $new = "$folder\nuevo.txt", "$folder\actualizaciones\nuevo.txt"
-    Test-AsUser 'puede iniciar los servicios, ver la tarea y nada más' @(
-        "0 sc.exe start LightKillaRam leer $nonce"
-        '0 sc.exe start LightKillaActualizar basura'
-        '0 sc.exe query LightKillaRam'
+    # Con la tarea activada: desactivada, nadie podría iniciarla.
+    Test-AsUser 'puede ver la tarea y nada más' @(
         "0 schtasks.exe /query /tn `"$task`""
-        '5 sc.exe stop LightKillaRam'
-        '5 sc.exe config LightKillaRam binPath= C:\Windows\notepad.exe'
-        '5 sc.exe sdset LightKillaRam D:(A;;GA;;;WD)'
-        '5 sc.exe delete LightKillaRam'
         "1 schtasks.exe /run /tn `"$task`""
         "1 schtasks.exe /change /disable /tn `"$task`""
         "1 schtasks.exe /delete /f /tn `"$task`""
         "5 icacls.exe `"$env:SystemRoot\System32\Tasks\$task`" /grant ${user}:F"
+    )
+    Disable-UpdateTask
+    Test-AsUser 'puede iniciar los servicios y nada más' @(
+        "0 sc.exe start LightKillaRam leer $nonce"
+        '0 sc.exe start LightKillaActualizar basura'
+        '0 sc.exe query LightKillaRam'
+        '5 sc.exe stop LightKillaRam'
+        '5 sc.exe config LightKillaRam binPath= C:\Windows\notepad.exe'
+        '5 sc.exe sdset LightKillaRam D:(A;;GA;;;WD)'
+        '5 sc.exe delete LightKillaRam'
         "1 copy /y nul `"$app`""
         "1 copy /y nul `"$($new[0])`""
         "1 copy /y nul `"$($new[1])`""
@@ -259,6 +275,7 @@ try {
     # Con las automáticas apagadas solo mira qué hay publicado.
     Send-Order automaticas, no
     Wait-For 'las automáticas se apagan' 60 { (Get-Outcome LightKillaActualizar) -eq 'Stopped 0 0' }
+    Enable-UpdateTask
     Start-UpdateTask
     # Tiene que llegar a GitHub con la cuenta del sistema y, si ya hay algo publicado, comprobar su firma.
     Assert-Equal 'ha podido mirar qué hay publicado' (Get-UpdateError) ''
@@ -268,6 +285,7 @@ try {
     $held = [IO.File]::Open($program, 'Open', 'Read', 'Delete')
     Assert-Equal 'el instalador no sigue' (Update-App) 2
     $held.Close()
+    Enable-UpdateTask
     Assert-Equal 'no queda nada apartado' (Test-Path "$folder\*.viejo") $false
     Assert-Installed (Get-Version $Instalador)
 
@@ -276,9 +294,10 @@ try {
     Assert-Equal 'el instalador acaba bien' (Update-App) 0
     Assert-Equal 'la app de antes sigue abierta' $opened.HasExited $false
     Assert-Equal 'y su programa, apartado' (Test-Path "$app.1.viejo") $true
-    Assert-Installed (Get-Version $Nuevo)
+    # Con la tarea activada otra vez, la app puede ver la versión nueva y reiniciarse: se cierra ya.
     Stop-Process -Id $opened.Id -Force -Confirm:$false
     $opened.WaitForExit()
+    Assert-Installed (Get-Version $Nuevo)
     Send-Order automaticas, si
     Wait-For 'lo apartado se borra cuando ya no se usa' 60 { -not (Test-Path "$folder\*.viejo") }
 

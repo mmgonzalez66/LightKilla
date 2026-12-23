@@ -1,5 +1,5 @@
 // Comprueba que todo lleva el mismo número de versión. Con una etiqueta por delante del programa, cada PC
-// reinstalaría esa versión cada seis horas.
+// reinstalaría esa versión cada pocos minutos.
 // Uso: node scripts/check-version.mjs [etiqueta, como v1.2.3]
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
