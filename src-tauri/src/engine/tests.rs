@@ -458,6 +458,21 @@ impl Pc {
         (result.unwrap().errors, close)
     }
 
+    /// Pone nombre a un módulo en otro hilo y espera a que haya empezado.
+    fn start_naming<'scope>(
+        &'scope self,
+        scope: &'scope Scope<'scope, '_>,
+        name: &'scope str,
+    ) -> Receiver<Result<State, String>> {
+        let naming = background(scope, || self.engine.rename_light("ram/71", name));
+        let start = Instant::now();
+        while self.engine.turn.lock().edits == 0 {
+            assert!(start.elapsed() < LONG, "no ha empezado");
+            thread::sleep(Duration::from_millis(1));
+        }
+        naming
+    }
+
     /// Lo que se ve mientras se lee la RAM al abrir la app.
     fn state_while_reading(&self) -> State {
         thread::scope(|scope| {
@@ -1850,6 +1865,55 @@ fn para_cerrar_se_espera_al_cambio_en_curso() {
     let late = pc.engine.apply_looks(vec![off("msi:1/jrgb2")]);
     assert_eq!(late, Err(LightError::Busy));
     assert_eq!(pc.hw.calls(), []);
+}
+
+/// Buscar los aparatos puede tardar si uno no contesta, y un cambio en curso va antes.
+#[test]
+fn para_cerrar_se_espera_a_que_se_guarde_un_nombre() {
+    let pc = &Pc::with_ram("cerrar-nombre");
+    thread::scope(|scope| {
+        let busy = pc.engine.memory();
+        let naming = pc.start_naming(scope, "Derecha");
+        let request = waiting(pc.engine.request_close());
+        let exit = background(scope, move || {
+            (pc.engine.wait_to_close(request, LONG), pc.settings())
+        });
+        assert!(is_waiting(&exit), "no ha esperado");
+        drop(busy);
+        let (exit, saved) = ended(&exit);
+        assert!(exit);
+        assert_eq!(saved.names["ram/71"], "Derecha");
+        assert!(ended(&naming).is_ok());
+    });
+
+    let pc = &Pc::with_ram("cerrar-cambio-y-nombre");
+    thread::scope(|scope| {
+        let change = || pc.apply(vec![off("msi:1/jrgb1")]);
+        let (_, close) = pc.during(change, || {
+            pc.start_naming(scope, "Derecha");
+            pc.engine.request_close()
+        });
+        assert!(pc.engine.wait_to_close(waiting(close), LONG));
+        assert_eq!(pc.settings().names["ram/71"], "Derecha");
+    });
+}
+
+/// Si no, se perdería sin decirlo.
+#[test]
+fn un_nombre_que_no_se_guarda_anula_el_cierre() {
+    let pc = &Pc::with_ram("nombre-sin-guardar");
+    pc.hw.world().modules.clear();
+    pc.hw.answer(RamCause::NotFound, &[]);
+    pc.engine.read_ram();
+    thread::scope(|scope| {
+        let busy = pc.engine.memory();
+        let naming = pc.start_naming(scope, "Derecha");
+        let request = waiting(pc.engine.request_close());
+        drop(busy);
+        assert!(!pc.engine.wait_to_close(request, LONG));
+        assert!(ended(&naming).is_err());
+    });
+    assert_eq!(pc.engine.request_close(), Close::Now);
 }
 
 #[test]

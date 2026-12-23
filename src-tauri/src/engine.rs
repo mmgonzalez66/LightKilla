@@ -264,9 +264,18 @@ enum Closing {
 #[derive(Default)]
 struct TurnState {
     taken: bool,
+    /// Nombres y luces ocultas que se están guardando.
+    edits: usize,
     closing: Closing,
     /// Cierres pedidos durante un cambio.
     requests: u64,
+}
+
+impl TurnState {
+    /// Hay algo a medias que se perdería al cerrar.
+    fn is_busy(&self) -> bool {
+        self.taken || self.edits > 0
+    }
 }
 
 /// El turno para cambiar algo. Solo lo tiene uno.
@@ -286,8 +295,19 @@ impl Turn {
         state.taken = true;
         Ok(TurnGuard {
             turn: self,
+            edit: false,
             clean: false,
         })
+    }
+
+    /// Para guardar algo que no toca los aparatos: puede haber varios y no se rechaza ninguno.
+    fn edit(&self) -> TurnGuard<'_> {
+        self.lock().edits += 1;
+        TurnGuard {
+            turn: self,
+            edit: true,
+            clean: false,
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, TurnState> {
@@ -298,6 +318,8 @@ impl Turn {
 /// Devuelve el turno al acabar, sea como sea.
 struct TurnGuard<'a> {
     turn: &'a Turn,
+    /// Viene de [`Turn::edit`].
+    edit: bool,
     /// El cambio ha acabado sin errores. Si no, la app no se cierra, para que se puedan leer.
     clean: bool,
 }
@@ -305,7 +327,10 @@ struct TurnGuard<'a> {
 impl Drop for TurnGuard<'_> {
     fn drop(&mut self) {
         let mut state = self.turn.lock();
-        state.taken = false;
+        match self.edit {
+            true => state.edits -= 1,
+            false => state.taken = false,
+        }
         if !self.clean && matches!(state.closing, Closing::Asked(_)) {
             state.closing = Closing::No;
         }
@@ -433,13 +458,13 @@ impl<H: Hardware> Engine<H> {
         })
     }
 
-    /// Pide cerrar la app. Desde aquí no empieza ningún cambio, salvo que el que hay en curso
-    /// acabe con errores: entonces el cierre se anula.
+    /// Pide cerrar la app. Desde aquí no empieza ningún cambio de luces, salvo que lo que hay en curso,
+    /// también un nombre o una luz oculta sin guardar, acabe con errores: entonces el cierre se anula.
     pub fn request_close(&self) -> Close {
         let mut state = self.turn.lock();
         match state.closing {
             Closing::Asked(_) => Close::Waiting,
-            Closing::No if state.taken => {
+            Closing::No if state.is_busy() => {
                 state.requests += 1;
                 state.closing = Closing::Asked(state.requests);
                 Close::Wait(state.requests)
@@ -451,11 +476,11 @@ impl<H: Hardware> Engine<H> {
         }
     }
 
-    /// Espera a que acabe del todo el cambio en curso, como mucho `limit`, y dice si hay que
+    /// Espera a que acabe del todo lo que hay en curso, como mucho `limit`, y dice si hay que
     /// salir de la app. `false` si esa petición de cierre se ha anulado.
     pub fn wait_to_close(&self, request: u64, limit: Duration) -> bool {
         let asked = Closing::Asked(request);
-        let waiting = |state: &mut TurnState| state.taken && state.closing == asked;
+        let waiting = |state: &mut TurnState| state.is_busy() && state.closing == asked;
         let (mut state, _) = self
             .turn
             .freed
@@ -474,6 +499,13 @@ impl<H: Hardware> Engine<H> {
 
     /// Cambia los ajustes de una luz presente. Si no se pueden guardar, los deja como estaban.
     fn edit(&self, id: &str, change: impl FnOnce(&mut Settings)) -> Result<State, String> {
+        let mut turn = self.turn.edit();
+        let result = self.save_edit(id, change);
+        turn.clean = result.is_ok();
+        result
+    }
+
+    fn save_edit(&self, id: &str, change: impl FnOnce(&mut Settings)) -> Result<State, String> {
         let mut memory = self.memory();
         let visit = self.visit(&mut memory, BTreeMap::new());
         let settings = &mut memory.settings;
