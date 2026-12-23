@@ -303,55 +303,56 @@ impl<T: Outside> Updater<T> {
     /// mirar. Si GitHub sigue mandando a la que ya se conocía, no pide nada más.
     fn scheduled(&self, status: &mut UpdateStatus, idle: bool) -> Result<(), String> {
         let service = self.in_place(SERVICE_EXE);
-        let automatic = self.outside.automatic();
         let newest = self.newest()?;
         if let Some(version) = newest
             && status.latest == Some(version.to_string())
         {
             status.last_check = Some(now());
-            if version <= self.current || !automatic {
+            if !self.due(version, status)? {
                 return Ok(());
-            }
-            if waits(&status.attempts, version) {
-                return Err(status.attempts.error.clone());
             }
         }
         let release = self.check(newest, status)?;
-        match release.filter(|release| automatic && release.version > self.current) {
-            Some(release) if waits(&status.attempts, release.version) => {
-                Err(status.attempts.error.clone())
-            }
-            Some(release) => self.bring(&release, &service, status, idle),
-            None => Ok(()),
+        match self.due(release.version, status)? {
+            true => self.bring(&release, &service, status, idle),
+            false => Ok(()),
         }
     }
 
-    /// Mira qué versión hay publicada y la apunta. `None` si todavía no hay ninguna. Con `newest`, los
-    /// dos archivos son de esa versión aunque se publique otra entre uno y otro.
-    fn check(
-        &self,
-        newest: Option<Version>,
-        status: &mut UpdateStatus,
-    ) -> Result<Option<Release>, String> {
-        let from = match newest {
-            Some(version) => format!("download/v{version}"),
-            None => "latest/download".into(),
-        };
-        let latest = |file: &str| {
+    /// ¿Tiene que instalar la tarea esa versión? Si ha fallado hace poco da un error, que es el motivo:
+    /// todavía no le toca volver a intentarlo.
+    fn due(&self, version: Version, status: &UpdateStatus) -> Result<bool, String> {
+        if version <= self.current || !self.outside.automatic() {
+            return Ok(false);
+        }
+        match waits(&status.attempts, version) {
+            true => Err(status.attempts.error.clone()),
+            false => Ok(true),
+        }
+    }
+
+    /// Mira qué versión hay publicada y la apunta. `newest` es la última, si ya se sabe.
+    fn check(&self, newest: Option<Version>, status: &mut UpdateStatus) -> Result<Release, String> {
+        let read = |version: Option<Version>, file: &str| {
+            let from = match version {
+                Some(version) => format!("download/v{version}"),
+                None => "latest/download".into(),
+            };
             let url = format!("{RELEASES}/{from}/{file}");
             self.outside.text(&url, TEXT_LIMIT)
         };
-        let release = match latest("SHA256SUMS")? {
-            Some(sums) => {
-                let signature = latest("SHA256SUMS.minisig")?.ok_or(
-                    "La versión publicada todavía no está completa. Vuelve a intentarlo más tarde.",
-                )?;
-                Some(Release::signed(&sums, &signature, self.key)?)
-            }
-            None => None,
-        };
+        let sums = read(newest, "SHA256SUMS")?.ok_or(
+            "No se ha encontrado la última versión en GitHub. Vuelve a intentarlo más tarde.",
+        )?;
+        // Entre un archivo y otro puede publicarse otra versión: la firma se pide a la de las huellas.
+        let listed = || Release::listed(str::from_utf8(&sums).ok()?);
+        let version = newest.or_else(|| listed().map(|release| release.version));
+        let signature = read(version, "SHA256SUMS.minisig")?.ok_or(
+            "La versión publicada todavía no está completa. Vuelve a intentarlo más tarde.",
+        )?;
+        let release = Release::signed(&sums, &signature, self.key)?;
         status.last_check = Some(now());
-        status.latest = release.as_ref().map(|release| release.version.to_string());
+        status.latest = Some(release.version.to_string());
         Ok(release)
     }
 
@@ -359,9 +360,9 @@ impl<T: Outside> Updater<T> {
     fn update(&self, status: &mut UpdateStatus, idle: bool) -> Result<(), String> {
         let service = self.in_place(SERVICE_EXE);
         let release = self.check(self.newest()?, status)?;
-        match release.filter(|release| release.version > self.current) {
-            Some(release) => self.bring(&release, &service, status, idle),
-            None => Ok(()),
+        match release.version > self.current {
+            true => self.bring(&release, &service, status, idle),
+            false => Ok(()),
         }
     }
 
@@ -982,6 +983,8 @@ mod tests {
         newest: Result<Option<String>, String>,
         sums: Answer,
         signature: Answer,
+        /// La que se da en la dirección de la última versión, si no es la misma.
+        signature_of_latest: Option<Vec<u8>>,
         setup: Result<Vec<u8>, String>,
         installer: Installer,
         automatic: bool,
@@ -1010,9 +1013,13 @@ mod tests {
         fn text(&self, url: &str, limit: usize) -> Answer {
             self.note(format!("{url} {limit}"));
             (self.meanwhile)(url);
-            match url.ends_with(".minisig") {
-                true => self.signature.clone(),
-                false => self.sums.clone(),
+            let of_latest = url
+                .contains("/latest/")
+                .then_some(&self.signature_of_latest);
+            match (url.ends_with(".minisig"), of_latest) {
+                (true, Some(Some(other))) => Ok(Some(other.clone())),
+                (true, _) => self.signature.clone(),
+                (false, _) => self.sums.clone(),
             }
         }
 
@@ -1071,6 +1078,7 @@ mod tests {
                 newest: Ok(Some(format!("{RELEASES}/download/v0.3.0/SHA256SUMS"))),
                 sums: Ok(Some(SUMS.into())),
                 signature: Ok(Some(SIGNATURE.into())),
+                signature_of_latest: None,
                 setup: Ok(SETUP.into()),
                 installer: Box::new(installer),
                 automatic: true,
@@ -1274,30 +1282,6 @@ mod tests {
     }
 
     #[test]
-    fn que_no_haya_nada_publicado_no_es_un_fallo() {
-        for order in [Order::Check, Order::Install, Order::Scheduled] {
-            let mut scene = Scene::new("sin-publicar");
-            scene.fake.newest = Ok(None);
-            scene.fake.sums = Ok(None);
-            scene.said(&UpdateStatus {
-                latest: Some("0.3.0".into()),
-                error: Some("Algo de antes.".into()),
-                ..UpdateStatus::default()
-            });
-            let (code, status) = scene.attend(order);
-            assert!(status.last_check.is_some());
-            let expected = UpdateStatus {
-                last_check: status.last_check,
-                installed: Some("0.2.0".into()),
-                ..UpdateStatus::default()
-            };
-            assert_eq!((code, status), (0, expected), "{order:?}");
-            assert_eq!(scene.asked().len(), 1);
-            assert_eq!(scene.files(), OLD);
-        }
-    }
-
-    #[test]
     fn si_no_se_puede_comprobar_se_conserva_lo_que_se_sabia() {
         let known = UpdateStatus {
             last_check: Some(7),
@@ -1311,6 +1295,12 @@ mod tests {
         for (sums, signature, reason) in [
             (offline(), published(SIGNATURE.as_bytes()), "Sin conexión."),
             (published(SUMS), offline(), "Sin conexión."),
+            // Ya hay versiones publicadas: que no esté es que algo va mal.
+            (
+                Ok(None),
+                published(SIGNATURE.as_bytes()),
+                "No se ha encontrado la última versión",
+            ),
             (published(SUMS), Ok(None), "todavía no está completa"),
             (published(SUMS), published(b"nada"), "no lleva la firma"),
             (
@@ -1335,6 +1325,23 @@ mod tests {
                 assert_eq!((code, status), (failed, expected), "{order:?}");
                 assert!(scene.asked().len() <= 2, "{order:?}");
                 assert_eq!(scene.files(), OLD);
+            }
+        }
+    }
+
+    /// Lo que contesta GitHub si se publica otra justo mientras se mira: cada archivo de «la última» puede ser
+    /// de una distinta.
+    #[test]
+    fn la_firma_es_de_la_misma_version_que_las_huellas() {
+        for order in [Order::Check, Order::Install, Order::Scheduled] {
+            for newest in [Some("0.3.0"), None] {
+                let mut scene = Scene::new("se-publica-otra");
+                scene.fake.newest =
+                    Ok(newest.map(|version| format!("{RELEASES}/download/v{version}/SHA256SUMS")));
+                scene.fake.signature_of_latest = Some("de otra versión".into());
+                let (code, status) = scene.attend(order);
+                assert_eq!((code, status.error), (0, None), "{order:?} {newest:?}");
+                assert_eq!(status.latest.unwrap(), "0.3.0");
             }
         }
     }

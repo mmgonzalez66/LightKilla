@@ -66,7 +66,7 @@ impl FromStr for Version {
 pub struct UpdateStatus {
     /// Cuándo se miró por última vez qué versión hay publicada, en segundos desde 1970.
     pub last_check: Option<u64>,
-    /// La que había. Si se ha mirado y no hay, todavía no se ha publicado ninguna.
+    /// La que había. Si se ha mirado y no hay, lo apuntó una 0.2 al no encontrar ninguna.
     pub latest: Option<String>,
     /// Por qué ha fallado la última petición.
     pub error: Option<String>,
