@@ -120,6 +120,8 @@ type Failure = { n: number; text: string; read: boolean };
 type Before = { lights: Light[]; mine: Edit[] };
 
 const RESTARTING = "Nueva versión instalada: reiniciando LightKilla…";
+/** Lo que el aviso con botón sigue a la vista desde la última vez que el ratón se movió sobre él. */
+const POINTED_MS = 5000;
 
 const EMPTY: State = { lights: [], ram: "none", ramReading: false, unreachable: [], searchFailed: false, notices: [] };
 /** La RAM tiene tarjeta propia mientras no se sabe qué luces tiene. */
@@ -169,6 +171,7 @@ export default function App() {
   const [toast, setToast] = useState<Notice | null>(null); // se va solo
   const [toastOut, setToastOut] = useState(false); // saliendo: se funde antes de desmontarse
   const toastRef = useRef<HTMLDivElement>(null);
+  const pointed = useRef(-Infinity); // la última vez que el ratón se ha movido sobre él
   const [later, setLater] = useState<string | null>(null); // sale cuando no haya otro
   const [failures, setFailures] = useState<Failure[]>([]); // hasta cerrarlos
   const failureId = useRef(0);
@@ -793,9 +796,12 @@ export default function App() {
   // El aviso breve se va solo: primero sale (150 ms, ver .toast.out) y luego se desmonta.
   useEffect(() => {
     if (!toast) return;
-    // Con el ratón encima o el foco dentro espera: se iría justo al ir a pulsar su botón.
+    // Con el foco dentro o el ratón moviéndose por él, espera: se iría justo al ir a pulsar su botón. Quieto
+    // no cuenta: al pulsar «Descartar», el aviso sale debajo del ratón y no se iría.
+    const held = (el: HTMLElement) =>
+      el.matches(":focus-within") || (el.matches(":hover") && performance.now() - pointed.current < POINTED_MS);
     const leave = () => {
-      if (toast.action && toastRef.current?.matches(":hover, :focus-within")) t = setTimeout(leave, 1000);
+      if (toast.action && toastRef.current && held(toastRef.current)) t = setTimeout(leave, 1000);
       else setToastOut(true);
     };
     let t = setTimeout(leave, toast.action ? 6000 : 3500);
@@ -1070,7 +1076,14 @@ export default function App() {
             </div>
           ))}
           {toast && (
-            <div ref={toastRef} className={`toast${toastOut ? " out" : ""}`} onClick={() => setToastOut(true)}>
+            <div
+              ref={toastRef}
+              className={`toast${toastOut ? " out" : ""}`}
+              onClick={() => setToastOut(true)}
+              onPointerMove={() => {
+                pointed.current = performance.now();
+              }}
+            >
               <span>{toast.msg}</span>
               {toast.action && (
                 <button
