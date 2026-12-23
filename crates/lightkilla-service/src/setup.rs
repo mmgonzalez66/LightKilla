@@ -561,10 +561,11 @@ mod tests {
             ask.arg("qe").arg(&file).args(["/sq:true", "/c:1"]);
             ask.output().unwrap().status.code().unwrap()
         };
-        // Vale, o a este PC le falta ese registro.
-        let answer = ask(&query);
-        assert!([0, 15007].contains(&answer), "{answer}");
-        assert_eq!(ask(&query.replace("=10000", "==")), 15001);
+        match ask(&query) {
+            0 => assert_eq!(ask(&query.replace("=10000", "==")), 15001),
+            // A este PC le falta ese registro, y sin él Windows no mira cómo está escrita.
+            answer => assert_eq!(answer, 15007),
+        }
     }
 
     /// Validar la tarea no mira su nombre. Buscarla, sí.
