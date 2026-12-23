@@ -11,6 +11,7 @@ use lightkilla_core::detect::{Scan, Unopened};
 use lightkilla_core::ram::RamCause;
 use lightkilla_core::service::ServiceError;
 use lightkilla_core::settings::{RamModule, Settings};
+use lightkilla_core::testing::{READING, hold_briefly};
 use lightkilla_core::{Driver, HidPort, LightState, Msi, OFF, Rgb};
 
 use super::*;
@@ -1302,6 +1303,48 @@ fn sin_poder_guardar_los_ajustes() {
     assert_eq!(pc.settings().last_on["msi:1/jrgb1"], look("static", RED));
 }
 
+/// Un antivirus o una copia de seguridad, por ejemplo.
+#[test]
+fn se_espera_a_quien_tiene_abierto_un_momento_lo_que_se_guarda() {
+    let pc = Pc::with_ram("abiertos-un-momento");
+    let release = hold_briefly(&pc.data.join("settings.json"), READING);
+    assert_eq!(pc.apply(vec![off("ram/71")]).errors, []);
+    assert_eq!(asked(&pc.hw.calls()), [0x71]);
+    release.join().unwrap();
+
+    // Lo mismo con la copia de la placa, que se escribe antes con otro nombre.
+    let copies = pc.data.join("copias");
+    fs::create_dir(&copies).unwrap();
+    let temporary = copies.join(format!("placa.bin.{}.tmp", std::process::id()));
+    fs::write(&temporary, "").unwrap();
+    let release = hold_briefly(&temporary, READING);
+    assert_eq!(pc.apply(vec![off("msi:1/jrgb1")]).errors, []);
+    release.join().unwrap();
+}
+
+/// Así se puede quedar al recuperarlo de una copia de seguridad: reiniciar no lo arregla.
+#[test]
+fn con_los_ajustes_de_solo_lectura_se_dice_donde_estan_y_que_mirar() {
+    let pc = Pc::with_ram("solo-lectura");
+    let path = pc.data.join("settings.json");
+    let read_only = |on| {
+        let mut permissions = fs::metadata(&path).unwrap().permissions();
+        permissions.set_readonly(on);
+        fs::set_permissions(&path, permissions).unwrap();
+    };
+    read_only(true);
+    let ram = pc.apply(vec![off("ram/71")]).errors;
+    assert_eq!(pc.hw.calls(), []);
+    let board = pc.apply(vec![off("msi:1/jrgb1")]).errors;
+    let name = pc.engine.rename_light("ram/71", "Derecha").unwrap_err();
+    read_only(false);
+    assert_eq!((ram.len(), board.len()), (1, 1));
+    for message in [&ram[0].message, &board[0].message, &name] {
+        assert!(message.contains(&path.display().to_string()), "{message}");
+        assert!(message.contains("solo lectura"), "{message}");
+    }
+}
+
 /// Tras reiniciar se enseñaría el aspecto anterior como si siguiera en el módulo.
 #[test]
 fn sin_poder_apuntarlo_no_se_escribe_en_la_ram() {
@@ -1325,7 +1368,7 @@ fn sin_poder_apuntarlo_no_se_escribe_en_la_ram() {
             panic!("{:?}", result.errors);
         };
         assert_eq!(error.device, "Memoria RAM");
-        let start = "No se han podido guardar los ajustes: ";
+        let start = "No se han podido guardar los ajustes en ";
         assert!(error.message.starts_with(start), "{error:?}");
         assert!(error.message.contains("La RAM no se ha cambiado"));
         assert_eq!(find(&result.state, "ram/71").look, blue);

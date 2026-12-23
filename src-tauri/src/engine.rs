@@ -2,14 +2,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use lightkilla_core::detect::{Found, Kind, Scan, Unopened, notice};
 use lightkilla_core::ram::{RamCause, RamReport, RamRequest, ram_effect, ram_light, same_ram_look};
-use lightkilla_core::settings::{RamModule, Settings, write_whole};
+use lightkilla_core::settings::{RamModule, Settings, retry, write_whole};
 use lightkilla_core::{Driver, Effect, LightError, LightState, Look, Rgb};
 use serde::{Deserialize, Serialize};
 
@@ -479,7 +479,7 @@ impl<H: Hardware> Engine<H> {
         if let Err(error) = memory.save() {
             memory.settings.names = names;
             memory.settings.hidden = hidden;
-            return Err(not_saved(&error));
+            return Err(not_saved(&memory.path, &error));
         }
         Ok(self.state(&memory, visit.devices, &visit.problems))
     }
@@ -492,7 +492,7 @@ impl<H: Hardware> Engine<H> {
             mut errors,
         } = visit;
         if let Err(error) = memory.save() {
-            let cause = not_saved(&error);
+            let cause = not_saved(&memory.path, &error);
             // La RAM puede haberlo explicado ya.
             if !errors.iter().any(|e| e.message.starts_with(&cause)) {
                 let message = format!(
@@ -638,7 +638,7 @@ impl<H: Hardware> Engine<H> {
         let path = self.data_dir.join("copias").join(name);
         let kept = path.try_exists().and_then(|exists| match exists {
             true => Ok(()),
-            false => write_whole(&path, &data),
+            false => retry(|| write_whole(&path, &data)),
         });
         kept.map_err(|error| {
             LightError::Explained(format!(
@@ -770,7 +770,7 @@ impl<H: Hardware> Engine<H> {
             memory.settings.ram_unsure = unsure;
             return Err(format!(
                 "{} La RAM no se ha cambiado, porque antes hay que dejarlo apuntado.",
-                not_saved(&error)
+                not_saved(&memory.path, &error)
             ));
         }
         memory.ram_sends += 1;
@@ -821,8 +821,13 @@ fn light_id(device: &str, key: &str) -> String {
     format!("{device}/{key}")
 }
 
-fn not_saved(error: &io::Error) -> String {
-    format!("No se han podido guardar los ajustes: {error}.")
+fn not_saved(path: &Path, error: &io::Error) -> String {
+    let advice = match error.kind() {
+        io::ErrorKind::PermissionDenied => " Comprueba que ese archivo no sea de solo lectura.",
+        _ => "",
+    };
+    let path = path.display();
+    format!("No se han podido guardar los ajustes en {path}: {error}.{advice}")
 }
 
 /// Los nombres de esos módulos, de los que se conocen.
