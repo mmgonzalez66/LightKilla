@@ -166,6 +166,7 @@ export default function App() {
 
   const [toast, setToast] = useState<Notice | null>(null); // se va solo
   const [toastOut, setToastOut] = useState(false); // saliendo: se funde antes de desmontarse
+  const toastRef = useRef<HTMLDivElement>(null);
   const [later, setLater] = useState<string | null>(null); // sale cuando no haya otro
   const [failures, setFailures] = useState<Failure[]>([]); // hasta cerrarlos
   const failureId = useRef(0);
@@ -769,7 +770,12 @@ export default function App() {
   // El aviso breve se va solo: primero sale (150 ms, ver .toast.out) y luego se desmonta.
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToastOut(true), toast.action ? 6000 : 3500);
+    // Con el ratón encima o el foco dentro espera: se iría justo al ir a pulsar su botón.
+    const leave = () => {
+      if (toast.action && toastRef.current?.matches(":hover, :focus-within")) t = setTimeout(leave, 1000);
+      else setToastOut(true);
+    };
+    let t = setTimeout(leave, toast.action ? 6000 : 3500);
     return () => clearTimeout(t);
   }, [toast]);
   useEffect(() => {
@@ -1041,7 +1047,7 @@ export default function App() {
             </div>
           ))}
           {toast && (
-            <div className={`toast${toastOut ? " out" : ""}`} onClick={() => setToastOut(true)}>
+            <div ref={toastRef} className={`toast${toastOut ? " out" : ""}`} onClick={() => setToastOut(true)}>
               <span>{toast.msg}</span>
               {toast.action && (
                 <button
@@ -1049,8 +1055,8 @@ export default function App() {
                   title={toast.action.title}
                   onClick={(e) => {
                     e.stopPropagation();
+                    setToastOut(true); // antes: puede enseñar otro
                     toast.action!.run();
-                    setToastOut(true);
                   }}
                 >
                   {toast.action.label}
