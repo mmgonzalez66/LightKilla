@@ -12,6 +12,9 @@ const LEN: usize = 185;
 const SAVE: usize = 184;
 const OLDEST_MODEL: u16 = 0x7D03;
 const COMMON: usize = 74;
+/// Modo en el que otro programa maneja las luces LED a LED. En la zona común vale para toda la placa,
+/// y las demás zonas ya no dicen cómo se ven.
+const DIRECT: u8 = 0x25;
 
 const DARK: [u8; 10] = [1, 0, 0, 0, 0x20, 0, 0, 0, 0, 0];
 const DARK_LEDS: u8 = 0x78;
@@ -107,7 +110,9 @@ fn decode(report: &Report, zone: &Zone) -> Look {
     let brightness = ((b[4] >> 2) & 0x1f).min(10) * 10;
     let black = color == Rgb { r: 0, g: 0, b: 0 };
     let off = (b[0] == 1 && black) || (brightness == 0 && b[0] != 0);
-    let effect = if off {
+    let effect = if report[COMMON] == DIRECT {
+        format!("fx-{DIRECT}")
+    } else if off {
         OFF.to_string()
     } else {
         modes(zone)
@@ -137,9 +142,13 @@ fn state(report: &Report, zone: &Zone) -> LightState {
         .collect();
     // Un efecto que no está en la tabla solo se puede conservar: nunca se escribe.
     if !look.is_off() && !effects.iter().any(|e| e.id == look.effect) {
+        let direct = [report[COMMON], report[zone.at]].contains(&DIRECT);
         effects.push(Effect {
             id: look.effect.clone(),
-            name: format!("Efecto n.º {}", report[zone.at]),
+            name: match direct {
+                true => "Controlada por otro programa".into(),
+                false => format!("Efecto n.º {}", report[zone.at]),
+            },
             color: false,
             brightness: false,
             speed: false,
@@ -220,6 +229,12 @@ fn follow_jrgb(report: &mut Report) {
     common[9] = 0;
 }
 
+/// Quita el modo directo de la zona común, con los valores que lleva en modo normal.
+fn leave_direct(report: &mut Report) {
+    report[COMMON..COMMON + 10].copy_from_slice(&FACTORY_COMMON);
+    follow_jrgb(report);
+}
+
 pub struct Msi<P> {
     port: P,
     serial: String,
@@ -282,6 +297,17 @@ impl<P: HidPort> Driver for Msi<P> {
         });
         if plan.is_empty() {
             return Ok(lights);
+        }
+        if old[COMMON] == DIRECT {
+            let kept = |(i, want): &(usize, Look)| want.effect == lights[*i].look.effect;
+            if plan.iter().any(kept) {
+                return Err(LightError::Explained(
+                    "La controla otro programa y así no se puede guardar. Elige otro efecto."
+                        .into(),
+                ));
+            }
+            // También en lo leído: los dos envíos se guardan, y volvería a él al encender el PC.
+            leave_direct(&mut old);
         }
 
         let mut new = old;

@@ -337,6 +337,74 @@ fn efecto_desconocido_se_ensena_y_se_conserva() {
     assert_eq!(board.state().report[31..42], report[31..42]);
 }
 
+/// Otro programa ha manejado las luces LED a LED y se ha cerrado sin salir de ese modo: siguen
+/// encendidas aunque cada zona diga que es negra.
+fn left_direct() -> Vec<u8> {
+    let mut report = DARK.to_vec();
+    report[74..84].copy_from_slice(&[0x25, 0, 0, 0, 0xa9, 0, 0, 0, 0xbf, 0]);
+    report
+}
+
+#[test]
+fn en_modo_directo_ninguna_zona_parece_apagada() {
+    let board = FakeBoard::new(&left_direct());
+    for state in board.open().read().unwrap() {
+        assert_eq!(state.look.effect, "fx-37", "{}", state.key);
+        let effect = state.effects.last().unwrap();
+        assert_eq!(effect.id, "fx-37");
+        assert_eq!(effect.name, "Controlada por otro programa");
+    }
+    // Una sola zona también puede estar así.
+    let mut report = ON.to_vec();
+    report[31] = 0x25;
+    let states = FakeBoard::new(&report).open().read().unwrap();
+    let name = |key| find(&states, key).effects.last().unwrap().name.clone();
+    assert_eq!(name("jargb1"), "Controlada por otro programa");
+    assert_eq!(find(&states, "jargb2").look.effect, "factory");
+}
+
+/// Los dos envíos se guardan: con el modo directo en uno, la placa podría volver a él al encenderse.
+#[test]
+fn cualquier_cambio_saca_a_la_placa_del_modo_directo() {
+    let green = || look("static", (0, 255, 0));
+    let dark = [1, 0, 0, 0, 0x28, 0, 0, 0, 0x81, 0];
+    let all_off = ZONES.map(|(key, ..)| change(key, look(OFF, (0, 0, 0))));
+    for (changes, common) in [
+        (all_off.to_vec(), dark),
+        (vec![change("jargb1", green())], dark),
+        (
+            vec![change("jrgb2", green())],
+            [1, 0, 255, 0, 0x28, 0, 255, 0, 0x81, 0],
+        ),
+    ] {
+        let board = FakeBoard::new(&left_direct());
+        let states = board.open().apply(&changes).unwrap();
+        for (key, want) in &changes {
+            assert_eq!(find(&states, key).look.effect, want.effect, "{key}");
+        }
+        let state = board.state();
+        assert_eq!(state.sent.len(), 2);
+        assert_eq!(state.sent[0][74..84], dark);
+        assert_eq!(state.sent[1][74..84], common);
+        // Fuera de la zona común y de lo pedido, los dos llevan lo leído.
+        let zones = |i| (74..84).contains(&i) || i == 184;
+        assert!((0..185).all(|i| zones(i) || state.sent[0][i] == left_direct()[i]));
+    }
+}
+
+/// Conservarlo no es escribirlo: no se sabe qué hay encendido, y guardarlo lo dejaría así.
+#[test]
+fn el_modo_directo_no_se_guarda() {
+    let board = FakeBoard::new(&left_direct());
+    let mut msi = board.open();
+    let kept = || [change("jargb1", look("fx-37", (0, 0, 0)))];
+    msi.apply(&kept()).unwrap();
+    assert!(board.state().sent.is_empty());
+    msi.resend(&["jargb1".into()]);
+    assert!(matches!(msi.apply(&kept()), Err(LightError::Explained(_))));
+    assert!(board.state().sent.is_empty() && !msi.may_have_written());
+}
+
 #[test]
 fn brillo_cero_cuenta_como_apagada() {
     let mut report = ON.to_vec();
