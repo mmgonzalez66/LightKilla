@@ -139,8 +139,8 @@ fn outcome(
     }
 }
 
-/// Llama a `tell` cada vez que se publica o se instala una versión más nueva que esta con la app abierta.
-/// No vuelve, salvo que no haya nada que vigilar.
+/// Llama a `tell` cada vez que se publica, falla o se instala una versión más nueva que esta con la app
+/// abierta. No vuelve, salvo que no haya nada que vigilar.
 pub fn watch(tell: impl Fn()) {
     if let Ok(exe) = exe() {
         watch_folder(&exe.with_file_name(FOLDER), current(), tell);
@@ -153,15 +153,18 @@ fn watch_folder(folder: &Path, current: Version, tell: impl Fn()) {
     let Some(changes) = Changes::of(folder) else {
         return;
     };
-    let mut told = (None, None);
+    let mut told = (None, None, None);
     loop {
         let status = read_status(folder);
+        let latest = newer(status.latest.as_deref(), current);
         let news = (
-            newer(status.latest.as_deref(), current),
+            latest,
             newer(status.installed.as_deref(), current),
+            // Se apunta la versión antes de descargarla: si después falla, hay que volver a contarlo.
+            latest.and(status.error),
         );
         // La tarea escribe cada pocos minutos: solo cuenta lo que cambia.
-        if news != (None, None) && news != told {
+        if news != (None, None, None) && news != told {
             tell();
             told = news;
         }
@@ -533,6 +536,32 @@ mod tests {
         // Y otra vez cuando se instala.
         folder.says(Some("0.3.0"), 4);
         assert!(told.recv_timeout(LONG).is_ok());
+    }
+
+    /// Lo que se apunta antes de descargarla no dice todavía si va a ir bien.
+    #[test]
+    fn avisa_si_la_nueva_no_se_puede_instalar() {
+        let folder = Folder::new("falla");
+        folder.says(None, 1);
+        let (_, told) = folder.watch();
+        for (latest, error, tells) in [
+            // Sin ninguna nueva no hay nada que contar arriba.
+            ("0.2.0", Some("Sin conexión."), false),
+            ("0.3.0", None, true),
+            ("0.3.0", Some("La descarga se ha cortado."), true),
+            // La tarea lo repite en cada pasada.
+            ("0.3.0", Some("La descarga se ha cortado."), false),
+        ] {
+            let status = UpdateStatus {
+                latest: Some(latest.into()),
+                error: error.map(Into::into),
+                ..UpdateStatus::default()
+            };
+            write_status(&folder.updates(), &status).unwrap();
+            let expected = if tells { LONG } else { SHORT };
+            let told = told.recv_timeout(expected).is_ok();
+            assert_eq!(told, tells, "{latest} {error:?}");
+        }
     }
 
     #[test]
