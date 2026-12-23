@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -339,6 +339,8 @@ pub struct Engine<H: Hardware> {
     memory: Mutex<Memory>,
     /// Lecturas de la RAM en curso.
     readings: AtomicUsize,
+    /// La lectura automática no se pudo hacer: faltaba PawnIO o había un juego abierto.
+    pending_read: AtomicBool,
 }
 
 impl<H: Hardware> Engine<H> {
@@ -347,6 +349,7 @@ impl<H: Hardware> Engine<H> {
             memory: Mutex::new(Memory::load(data_dir.join("settings.json"))),
             turn: Turn::default(),
             readings: AtomicUsize::new(0),
+            pending_read: AtomicBool::new(false),
             hw,
             data_dir,
         }
@@ -383,11 +386,20 @@ impl<H: Hardware> Engine<H> {
     /// a pedir el estado: aunque no se sepa nada nuevo, puede decir aún que se está buscando.
     pub fn read_ram_quietly(&self) -> bool {
         if self.check_ram().is_err() {
+            self.pending_read.store(true, Ordering::SeqCst);
             return false;
         }
         let _ = self.update_ram(false);
         let _ = self.memory().save();
         true
+    }
+
+    /// Con `true` hay que llamar a [`Engine::read_ram_quietly`]: ya se puede hacer la lectura
+    /// automática que algo impidió. Lo dice una sola vez.
+    pub fn take_pending_read(&self) -> bool {
+        self.pending_read.load(Ordering::SeqCst)
+            && self.check_ram().is_ok()
+            && self.pending_read.swap(false, Ordering::SeqCst)
     }
 
     fn apply(&self, memory: &mut Memory, changes: Vec<Change>) -> ApplyResult {
@@ -697,6 +709,7 @@ impl<H: Hardware> Engine<H> {
     /// ha pedido el usuario.
     fn update_ram(&self, asked: bool) -> Result<(), LightError> {
         let _reading = ReadingGuard::start(&self.readings);
+        self.pending_read.store(false, Ordering::SeqCst);
         for _ in 0..READ_ATTEMPTS {
             let sends = self.memory().ram_sends;
             let report = self.hw.ram(&RamRequest::Read)?;

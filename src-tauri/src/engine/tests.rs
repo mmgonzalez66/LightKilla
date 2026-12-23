@@ -1693,6 +1693,36 @@ fn la_lectura_automatica_calla() {
     assert_eq!((state.ram, state.notices), (RamState::Ready, vec![]));
 }
 
+/// Al instalar PawnIO o cerrar el juego con la app abierta.
+#[test]
+fn la_lectura_automatica_que_no_se_pudo_hacer_queda_pendiente_una_vez() {
+    let pc = Pc::new("pendiente");
+    assert!(!pc.engine.take_pending_read(), "nada la ha impedido");
+    for (host, game) in [
+        (RamHost::DriverMissing, None),
+        (RamHost::Ready, Some("VALORANT")),
+    ] {
+        let set = |host, game| {
+            let mut world = pc.hw.world();
+            (world.host, world.game) = (host, game);
+        };
+        set(host, game);
+        assert!(!pc.engine.read_ram_quietly());
+        assert!(!pc.engine.take_pending_read(), "sigue sin poderse");
+        set(RamHost::Ready, None);
+        assert!(pc.engine.take_pending_read());
+        // Aunque esa lectura falle: si no, se repetiría sin fin.
+        assert!(!pc.engine.take_pending_read());
+
+        // Tampoco queda si mientras tanto la ha leído el usuario.
+        set(host, game);
+        pc.engine.read_ram_quietly();
+        set(RamHost::Ready, None);
+        assert_eq!(pc.engine.read_ram().errors, []);
+        assert!(!pc.engine.take_pending_read());
+    }
+}
+
 #[test]
 fn buscando_solo_si_no_se_sabe_nada() {
     let mut pc = Pc::new("buscando");

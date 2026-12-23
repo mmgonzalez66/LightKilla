@@ -20,8 +20,8 @@ use engine::{ApplyResult, Change, Close, Engine, Hardware, RamHost, State};
 use update::{Order, UpdateInfo};
 
 const DRIVER_SITE: &str = "https://pawnio.eu";
-/// Se ha conectado o desconectado un aparato, o ha acabado la lectura de la RAM que se hace al
-/// abrir: la interfaz debe volver a pedir el estado.
+/// Se ha conectado o desconectado un aparato, o ha acabado una lectura automática de la RAM: la
+/// interfaz debe volver a pedir el estado.
 const DEVICES_CHANGED: &str = "devices-changed";
 /// Se ha pedido cerrar durante un cambio: la ventana se cierra sola cuando termine, si no falla.
 const CLOSING: &str = "closing";
@@ -85,7 +85,15 @@ async fn work<T: Send + 'static>(
 
 #[tauri::command]
 async fn get_state(app: AppHandle) -> Result<State, String> {
-    work(move || Ok(app.state::<Engine<Pc>>().get_state())).await
+    work(move || {
+        let engine = app.state::<Engine<Pc>>();
+        // Se pide al volver a la ventana: puede que ya esté PawnIO o que se haya cerrado el juego.
+        if engine.take_pending_read() {
+            read_ram_alone(&app);
+        }
+        Ok(engine.get_state())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -193,8 +201,8 @@ fn watch_updates(app: &AppHandle) {
     });
 }
 
-/// Lee la RAM al abrir la app, en otro hilo: puede tardar bastante más que todo lo demás.
-fn read_ram_at_start(app: &AppHandle) {
+/// Lee la RAM sin que nadie lo pida, en otro hilo: puede tardar bastante más que todo lo demás.
+fn read_ram_alone(app: &AppHandle) {
     let app = app.clone();
     thread::spawn(move || {
         if app.state::<Engine<Pc>>().read_ram_quietly() {
@@ -276,7 +284,7 @@ pub fn run() {
             app.manage(Engine::new(Pc, data_dir));
             watch_devices(app.handle());
             watch_updates(app.handle());
-            read_ram_at_start(app.handle());
+            read_ram_alone(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
