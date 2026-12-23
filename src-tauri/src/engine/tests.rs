@@ -11,7 +11,7 @@ use lightkilla_core::detect::{Scan, Unopened};
 use lightkilla_core::ram::RamCause;
 use lightkilla_core::service::ServiceError;
 use lightkilla_core::settings::{RamModule, Settings};
-use lightkilla_core::testing::{READING, hold_briefly};
+use lightkilla_core::testing::{Folder, READING, hold_briefly};
 use lightkilla_core::{Driver, HidPort, LightState, Msi, OFF, Rgb};
 
 use super::*;
@@ -1039,13 +1039,13 @@ fn un_efecto_numerado_no_llega_al_servicio() {
     let odd = change("ram/71", look("fx-6", RED));
     // Ya lo tiene: no hay nada que hacer.
     assert_eq!(pc.apply(vec![odd.clone()]).errors, []);
-    for id in ["ram/71", "ram/73"] {
+    for (id, name) in [("ram/71", "en RAM 1"), ("ram/73", "en RAM 2")] {
         // Con una duda habría que escribirlo, y no se sabe cómo.
         pc.hw.answer(RamCause::Bus, &[]);
         pc.apply(vec![change(id, look("static", BLUE))]);
         pc.hw.calls();
         let result = pc.apply(vec![change(id, odd.look.clone())]);
-        assert!(result.errors[0].message.contains("«fx-6»"), "{result:?}");
+        assert!(result.errors[0].message.contains(name), "{result:?}");
         assert_eq!(pc.hw.calls(), []);
     }
 }
@@ -1899,26 +1899,63 @@ const SERIAL: &str = "7E2700000000";
 const DARK_BOARD: &[u8] =
     include_bytes!("../../../docs/estado-original-2026-12-21/placa-apagada.bin");
 
-/// Una placa que solo contesta a lo que se le pregunta.
-struct Board;
+/// Una placa con sus dos memorias.
+#[derive(Clone)]
+struct Board(Arc<Mutex<Memories>>);
+
+struct Memories {
+    /// Lo que se ve.
+    now: Vec<u8>,
+    /// Lo que queda al apagar el PC del todo.
+    saved: Vec<u8>,
+    sent: usize,
+}
+
+impl Board {
+    /// Apagada, salvo lo que se le ponga: posición y bytes.
+    fn new(bytes: &[(usize, &[u8])]) -> Self {
+        let mut now = DARK_BOARD.to_vec();
+        for (at, bytes) in bytes {
+            now[*at..at + bytes.len()].copy_from_slice(bytes);
+        }
+        let saved = now.clone();
+        Self(Arc::new(Mutex::new(Memories {
+            now,
+            saved,
+            sent: 0,
+        })))
+    }
+
+    fn memories(&self) -> MutexGuard<'_, Memories> {
+        self.0.lock().unwrap()
+    }
+
+    fn engine(&self, data: &Folder) -> Engine<RealDrivers> {
+        Engine::new(RealDrivers(self.clone()), data.0.clone())
+    }
+}
 
 impl HidPort for Board {
     fn get_feature(&mut self, _: u8, buf: &mut [u8]) -> Result<usize, LightError> {
-        let report = &mut buf[..DARK_BOARD.len()];
-        report.copy_from_slice(DARK_BOARD);
-        // JRGB1: respiración naranja al 80 % y velocidad 50. JARGB 1: onda arcoíris, 60 LED.
-        report[1..11].copy_from_slice(&[2, 255, 96, 0, 8 << 2 | 1, 255, 96, 0, 0x80, 0]);
-        report[31..42].copy_from_slice(&[26, 255, 0, 0, 10 << 2 | 2, 255, 0, 0, 0, 0, 60]);
-        Ok(DARK_BOARD.len())
+        let report = &self.memories().now;
+        buf[..report.len()].copy_from_slice(report);
+        Ok(report.len())
     }
-    fn send_feature(&mut self, _: &[u8]) -> Result<(), LightError> {
-        panic!("solo se lee")
+    fn send_feature(&mut self, data: &[u8]) -> Result<(), LightError> {
+        let mut memories = self.memories();
+        memories.sent += 1;
+        memories.now = data.to_vec();
+        memories.now[184] = 0;
+        if data[184] == 1 {
+            memories.saved = memories.now.clone();
+        }
+        Ok(())
     }
     fn settle(&mut self, _: Duration) {}
 }
 
-/// El controlador de verdad, para que las listas de efectos del ejemplo sean las reales.
-struct RealDrivers;
+/// El controlador de verdad, sobre una placa simulada.
+struct RealDrivers(Board);
 
 impl Hardware for RealDrivers {
     fn scan(&self) -> Scan {
@@ -1926,7 +1963,7 @@ impl Hardware for RealDrivers {
             device_id: format!("msi:{SERIAL}"),
             kind: Kind::Board,
             name: "MSI PRO B650M-P".into(),
-            driver: Box::new(Msi::open(Board, SERIAL).unwrap()),
+            driver: Box::new(Msi::open(self.0.clone(), SERIAL).unwrap()),
         };
         Scan {
             found: vec![board],
@@ -1937,10 +1974,61 @@ impl Hardware for RealDrivers {
         RamHost::Ready
     }
     fn ram(&self, _: &RamRequest) -> Result<RamReport, LightError> {
-        panic!("solo se lee")
+        panic!("no se usa")
     }
     fn game(&self) -> Option<&'static str> {
         None
+    }
+}
+
+/// Todas las luces apagadas, como las pide «Apagar todo».
+fn all_off(lights: &[Light]) -> Vec<Change> {
+    lights.iter().map(|l| off(&l.id)).collect()
+}
+
+/// Todas como estaban, como las pide «Deshacer».
+fn all_back(lights: &[Light]) -> Vec<Change> {
+    let back = |l: &Light| change(&l.id, l.look.clone());
+    lights.iter().map(back).collect()
+}
+
+/// Lo puso otro programa y, una vez quitado, la luz ya no lo tiene.
+#[test]
+fn un_efecto_que_ya_no_se_puede_poner_no_detiene_a_las_demas_luces() {
+    let pc = Pc::with_ram("efecto-ajeno");
+    pc.hw.world().modules[0].look.effect = "fx-6".into();
+    pc.hw.world().modules[1].look.effect = "static".into();
+    let ram: Vec<Light> = pc.engine.read_ram().state.lights.split_off(2);
+    pc.engine.rename_light("ram/71", "Derecha").unwrap();
+    assert_eq!(pc.apply(all_off(&ram)).errors, []);
+    pc.hw.calls();
+    let back = pc.apply(all_back(&ram));
+    assert_eq!(asked(&pc.hw.calls()), [0x73]);
+    assert_eq!(find(&back.state, "ram/73").look, ram[1].look);
+
+    let data = Folder::new("zona-ajena");
+    let red = |mode| [mode, 255, 0, 0, 0x28, 255, 0, 0, 0x80, 0];
+    let zones = [(1, 1), (134, 1), (31, 10), (42, 1)].map(|(at, mode)| (at, red(mode)));
+    let board = Board::new(&zones.each_ref().map(|(at, bytes)| (*at, &bytes[..])));
+    let engine = board.engine(&data);
+    let before = engine.get_state().lights;
+    assert_eq!(engine.apply_looks(all_off(&before)).unwrap().errors, []);
+    let board_back = engine.apply_looks(all_back(&before)).unwrap();
+    let effects: Vec<&str> = board_back
+        .state
+        .lights
+        .iter()
+        .map(|l| l.look.effect.as_str())
+        .collect();
+    assert_eq!(effects, ["static", "static", OFF, "static"]);
+
+    // Se dice cuál es, y las demás sí han cambiado.
+    for (result, name) in [(back, "Derecha"), (board_back, "JARGB 1")] {
+        let [error] = &result.errors[..] else {
+            panic!("{:?}", result.errors);
+        };
+        assert!(error.message.contains(name), "{error:?}");
+        assert!(!error.message.contains("No se ha cambiado"), "{error:?}");
     }
 }
 
@@ -1967,12 +2055,16 @@ fn example_settings() -> Settings {
 
 #[test]
 fn estado_igual_que_el_fixture() {
-    let data = data_dir("fixture");
+    let data = Folder::new("fixture");
     example_settings()
-        .save(&data.join("settings.json"))
+        .save(&data.0.join("settings.json"))
         .unwrap();
-    let state = Engine::new(RealDrivers, data.clone()).get_state();
-    let _ = fs::remove_dir_all(&data);
+    // JRGB1: respiración naranja al 80 % y velocidad 50. JARGB 1: onda arcoíris, 60 LED.
+    let board = Board::new(&[
+        (1, &[2, 255, 96, 0, 8 << 2 | 1, 255, 96, 0, 0x80, 0]),
+        (31, &[26, 255, 0, 0, 10 << 2 | 2, 255, 0, 0, 0, 0, 60]),
+    ]);
+    let state = board.engine(&data).get_state();
 
     assert_eq!(state.lights.len(), 6);
     assert!(state.lights.iter().any(|l| l.hidden && l.look.is_off()));

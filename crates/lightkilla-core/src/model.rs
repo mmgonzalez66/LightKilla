@@ -85,6 +85,11 @@ impl Look {
     pub fn is_off(&self) -> bool {
         self.effect == OFF
     }
+
+    /// Lo puso otro programa: se puede conservar, pero no se sabe escribir.
+    pub fn is_foreign(&self) -> bool {
+        self.effect.starts_with("fx-")
+    }
 }
 
 /// Efecto que ofrece una luz y qué se puede ajustar en él.
@@ -213,10 +218,9 @@ impl fmt::Display for LightError {
             Self::NotVerified => f.write_str(
                 "El aparato no ha confirmado el cambio. Mira cómo ha quedado y vuelve a aplicarlo.",
             ),
-            Self::UnknownEffect(id) => write!(
-                f,
-                "Esta luz no tiene el efecto «{id}». No se ha cambiado nada; elige otro."
-            ),
+            Self::UnknownEffect(id) => {
+                write!(f, "Esta luz no tiene el efecto «{id}». Elige otro.")
+            }
             Self::UnknownLight(key) => write!(
                 f,
                 "No se encuentra la luz «{key}». Vuelve a buscar los componentes."
@@ -413,16 +417,15 @@ mod tests {
 
     #[test]
     fn errores_en_espanol() {
+        let wrong = LightError::WrongDevice("x".into()).to_string();
+        assert!(wrong.contains("No se ha cambiado nada"), "{wrong}");
+        // Las demás luces sí pueden haber cambiado.
         for error in [
-            LightError::WrongDevice("x".into()),
+            LightError::NotVerified,
             LightError::UnknownEffect("x".into()),
         ] {
-            assert!(error.to_string().contains("No se ha cambiado nada"));
+            let text = error.to_string();
+            assert!(!text.contains("No se ha cambiado"), "{text}");
         }
-        assert!(
-            !LightError::NotVerified
-                .to_string()
-                .contains("No se ha cambiado")
-        );
     }
 }

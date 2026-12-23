@@ -8,7 +8,7 @@ use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use lightkilla_core::detect::{Found, Kind, Scan, Unopened, notice};
-use lightkilla_core::ram::{RamCause, RamReport, RamRequest, ram_effect, ram_light, same_ram_look};
+use lightkilla_core::ram::{RamCause, RamReport, RamRequest, ram_light, same_ram_look};
 use lightkilla_core::settings::{RamModule, Settings, retry, write_whole};
 use lightkilla_core::{Driver, Effect, LightError, LightState, Look, Rgb};
 use serde::{Deserialize, Serialize};
@@ -599,7 +599,8 @@ impl<H: Hardware> Engine<H> {
             Err(error) => return (Err(error.clone()), vec![error.to_string()]),
         };
         remember_lit(settings, id, &lights);
-        let mut failures = drop_unknown(&mut changes, &lights);
+        let can = |index: usize, look: &Look| lights[index].fit(look).is_ok();
+        let mut failures = drop_impossible(&mut changes, id, &lights, settings, can);
         if changes.is_empty() {
             return (Ok(lights), failures);
         }
@@ -711,50 +712,23 @@ impl<H: Hardware> Engine<H> {
         if let Err(error) = self.check_ram_host() {
             return vec![error.to_string()];
         }
-        let lights = ram_device(&memory.settings).lights;
-        let mut failures = drop_unknown(&mut changes, &lights);
-        let result = match self.plan_ram(&memory.settings, &changes) {
-            Ok(modules) if modules.is_empty() => Ok(()),
-            Ok(modules) => self.send_ram(memory, modules),
-            Err(error) => Err(error.to_string()),
+        let settings = &memory.settings;
+        let lights = ram_device(settings).lights;
+        let can = |index: usize, look: &Look| {
+            // Con una duda habría que volver a escribirlo.
+            let doubtful = settings.ram_unsure.contains(&settings.ram[index].module);
+            lights[index].fit(look).is_ok() && !(doubtful && look.is_foreign())
         };
-        failures.extend(result.err());
-        failures
-    }
-
-    /// Los módulos que hay que cambiar, ya ajustados. Ninguno si todo está como se pide.
-    fn plan_ram(
-        &self,
-        settings: &Settings,
-        changes: &[(String, Look)],
-    ) -> Result<Vec<RamModule>, LightError> {
-        let mut plan = Vec::new();
-        for known in &settings.ram {
-            let light = ram_light(known);
-            // Si una luz se repite, vale lo último pedido.
-            let Some((_, want)) = changes.iter().rfind(|(key, _)| *key == light.key) else {
-                continue;
+        let mut failures = drop_impossible(&mut changes, RAM_ID, &lights, settings, can);
+        let modules = plan_ram(settings, &changes);
+        if !modules.is_empty() {
+            let result = match self.check_game() {
+                Ok(()) => self.send_ram(memory, modules),
+                Err(error) => Err(error.to_string()),
             };
-            let (module, look) = (known.module, light.fit(want)?);
-            // Lo que ya está guardado así no se vuelve a escribir.
-            let saved = settings.ram_saved.get(&module);
-            let same = same_ram_look(&look, &known.look) && !settings.ram_unsure.contains(&module);
-            if same && saved.is_some_and(|saved| same_ram_look(saved, &look)) {
-                continue;
-            }
-            // Uno que puso otro programa se puede conservar, pero no se sabe escribir.
-            if ram_effect(&look.effect).is_none() {
-                if same {
-                    continue;
-                }
-                return Err(LightError::UnknownEffect(look.effect));
-            }
-            plan.push(RamModule { module, look });
+            failures.extend(result.err());
         }
-        if !plan.is_empty() {
-            self.check_game()?;
-        }
-        Ok(plan)
+        failures
     }
 
     /// Pide los cambios al servicio y apunta los que ha verificado.
@@ -842,6 +816,29 @@ fn module_names(memory: &Memory, modules: &BTreeSet<u8>) -> String {
     names.join(", ")
 }
 
+/// Los módulos que hay que cambiar, ya ajustados. Ninguno si todo está como se pide.
+fn plan_ram(settings: &Settings, changes: &[(String, Look)]) -> Vec<RamModule> {
+    let mut plan = Vec::new();
+    for known in &settings.ram {
+        let light = ram_light(known);
+        // Si una luz se repite, vale lo último pedido.
+        let want = changes.iter().rfind(|(key, _)| *key == light.key);
+        let Some(Ok(look)) = want.map(|(_, want)| light.fit(want)) else {
+            continue;
+        };
+        let module = known.module;
+        // Lo que ya está guardado así no se vuelve a escribir.
+        let same = same_ram_look(&look, &known.look) && !settings.ram_unsure.contains(&module);
+        let saved = settings.ram_saved.get(&module);
+        let saved = saved.is_some_and(|saved| same_ram_look(saved, &look));
+        // Uno que puso otro programa solo se puede pedir a quien ya lo tiene.
+        if !(look.is_foreign() || same && saved) {
+            plan.push(RamModule { module, look });
+        }
+    }
+    plan
+}
+
 fn ram_device(settings: &Settings) -> Device {
     Device {
         id: RAM_ID.into(),
@@ -849,6 +846,16 @@ fn ram_device(settings: &Settings) -> Device {
         name: RAM_NAME.into(),
         lights: settings.ram.iter().map(ram_light).collect(),
     }
+}
+
+/// El nombre que le ha puesto el usuario a una luz o, si no, el de serie. `index`: cuál es en su
+/// aparato.
+fn light_name(settings: &Settings, device: &str, index: usize, light: &LightState) -> String {
+    let own = settings.names.get(&light_id(device, &light.key)).cloned();
+    own.unwrap_or_else(|| match device {
+        RAM_ID => format!("RAM {}", index + 1),
+        _ => light.port.clone(),
+    })
 }
 
 /// Las luces de un aparato, como las recibe la interfaz.
@@ -860,15 +867,11 @@ fn shown_lights(device: Device, memory: &Memory) -> Vec<Light> {
             Kind::Ram => u8::from_str_radix(&light.key, 16).ok(),
             Kind::Board => None,
         };
-        let default_name = match device.kind {
-            Kind::Ram => format!("RAM {}", index + 1),
-            Kind::Board => light.port.clone(),
-        };
         Light {
             device_id: device.id.clone(),
             kind: device.kind,
             device: device.name.clone(),
-            name: settings.names.get(&id).cloned().unwrap_or(default_name),
+            name: light_name(settings, &device.id, index, &light),
             hidden: settings.hidden.contains(&id),
             remembered: module.is_some_and(|module| !memory.ram_seen.contains(&module)),
             unsaved: match module {
@@ -913,13 +916,34 @@ fn remember_lit(settings: &mut Settings, device: &str, lights: &[LightState]) {
     }
 }
 
-/// Quita los cambios de luces que el aparato no tiene y explica cada uno.
-fn drop_unknown(changes: &mut Changes, lights: &[LightState]) -> Vec<String> {
-    let unknown = |change: &mut (String, Look)| lights.iter().all(|light| light.key != change.0);
-    changes
-        .extract_if(.., unknown)
-        .map(|(key, _)| LightError::UnknownLight(key).to_string())
-        .collect()
+/// Quita los cambios que no se pueden hacer y los explica, para que no detengan a los demás: los de
+/// luces que el aparato no tiene y aquellos a los que `can`, con su posición y aspecto, diga que no.
+fn drop_impossible(
+    changes: &mut Changes,
+    device: &str,
+    lights: &[LightState],
+    settings: &Settings,
+    can: impl Fn(usize, &Look) -> bool,
+) -> Vec<String> {
+    let (mut failures, mut names) = (Vec::new(), Vec::new());
+    changes.retain(|(key, look)| {
+        let Some(index) = lights.iter().position(|light| light.key == *key) else {
+            failures.push(LightError::UnknownLight(key.clone()).to_string());
+            return false;
+        };
+        let possible = can(index, look);
+        if !possible {
+            names.push(light_name(settings, device, index, &lights[index]));
+        }
+        possible
+    });
+    if !names.is_empty() {
+        let names = names.join(", ");
+        failures.push(format!(
+            "LightKilla no sabe poner el efecto que se pide en {names}. Elige otro."
+        ));
+    }
+    failures
 }
 
 /// Apunta lo leído en la RAM.
