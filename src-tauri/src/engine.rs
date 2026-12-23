@@ -369,7 +369,7 @@ impl<H: Hardware> Engine<H> {
 
     /// Lee la RAM porque lo pide el usuario: si falla, se explica.
     pub fn read_ram(&self) -> ApplyResult {
-        let result = self.check_ram().and_then(|()| self.update_ram());
+        let result = self.check_ram().and_then(|()| self.update_ram(true));
         let mut memory = self.memory();
         let mut visit = self.visit(&mut memory, BTreeMap::new());
         if let Err(error) = result {
@@ -385,7 +385,7 @@ impl<H: Hardware> Engine<H> {
         if self.check_ram().is_err() {
             return false;
         }
-        let _ = self.update_ram();
+        let _ = self.update_ram(false);
         let _ = self.memory().save();
         true
     }
@@ -693,15 +693,16 @@ impl<H: Hardware> Engine<H> {
     }
 
     /// Lee la RAM y apunta lo que tiene. Que no haya ningún módulo no es un error. Mientras espera
-    /// al servicio no retiene nada, para que se puedan cambiar otras luces o cerrar la app.
-    fn update_ram(&self) -> Result<(), LightError> {
+    /// al servicio no retiene nada, para que se puedan cambiar otras luces o cerrar la app. `asked`: lo
+    /// ha pedido el usuario.
+    fn update_ram(&self, asked: bool) -> Result<(), LightError> {
         let _reading = ReadingGuard::start(&self.readings);
         for _ in 0..READ_ATTEMPTS {
             let sends = self.memory().ram_sends;
             let report = self.hw.ram(&RamRequest::Read)?;
             let mut memory = self.memory();
             if memory.ram_sends == sends {
-                return record_read(&mut memory, report);
+                return record_read(&mut memory, report, asked);
             }
         }
         Err(LightError::Busy)
@@ -949,10 +950,16 @@ fn drop_impossible(
     failures
 }
 
-/// Apunta lo leído en la RAM.
-fn record_read(memory: &mut Memory, report: RamReport) -> Result<(), LightError> {
+/// Apunta lo leído en la RAM. `asked`: lo ha pedido el usuario.
+fn record_read(memory: &mut Memory, report: RamReport, asked: bool) -> Result<(), LightError> {
     let settings = &mut memory.settings;
-    let complete = matches!(report.cause, RamCause::Ok | RamCause::NotFound);
+    let complete = match report.cause {
+        RamCause::Ok | RamCause::NotFound => true,
+        // Hay otra cosa, pero un fallo suelto también puede hacer que un módulo lo parezca: los
+        // conocidos no se olvidan sin que nadie lo pida.
+        RamCause::WrongDevice => asked || settings.ram.is_empty(),
+        _ => false,
+    };
     if complete {
         settings.ram.clear();
         settings.ram_checked = true;
@@ -969,7 +976,7 @@ fn record_read(memory: &mut Memory, report: RamReport) -> Result<(), LightError>
         record(settings, module);
     }
     match cause_error(report.cause) {
-        Some(error) if !complete => Err(error),
+        Some(error) if report.cause != RamCause::NotFound => Err(error),
         _ => Ok(()),
     }
 }

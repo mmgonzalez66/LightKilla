@@ -1149,6 +1149,37 @@ fn una_lectura_a_medias_no_olvida_lo_demas() {
     assert_eq!(result.errors.len(), 1);
 }
 
+/// Es una respuesta definitiva: lo que hay no son módulos conocidos.
+#[test]
+fn si_la_ram_es_de_otra_clase_se_olvida_la_de_antes() {
+    let pc = Pc::with_ram("otra-ram");
+    // Un fallo suelto del bus también puede contestar esto: si nadie ha pedido leer, no se olvida.
+    pc.hw.answer(RamCause::WrongDevice, &[]);
+    assert!(pc.engine.read_ram_quietly());
+    let state = pc.engine.get_state();
+    assert_eq!((state.ram, state.lights.len()), (RamState::Ready, 4));
+
+    pc.hw.answer(RamCause::WrongDevice, &[]);
+    let read = pc.engine.read_ram();
+    assert_eq!(
+        (read.state.ram, read.state.lights.len()),
+        (RamState::Empty, 2)
+    );
+    assert_eq!(read.errors.len(), 1);
+    assert!(read.errors[0].message.contains("no es compatible"));
+}
+
+/// Si no, diría en cada arranque que está sin leer.
+#[test]
+fn con_una_ram_de_otra_clase_no_queda_nada_por_leer() {
+    let mut pc = Pc::new("ram-ajena");
+    pc.hw.answer(RamCause::WrongDevice, &[]);
+    assert!(pc.engine.read_ram_quietly());
+    assert_eq!(pc.engine.get_state().ram, RamState::Empty);
+    pc.restart();
+    assert_eq!(pc.engine.get_state().ram, RamState::Empty);
+}
+
 #[test]
 fn sin_placa_amd_o_sin_pawnio_no_hay_luces_de_ram() {
     let pc = Pc::with_ram("sin-pawnio");
