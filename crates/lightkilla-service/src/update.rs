@@ -412,6 +412,12 @@ impl<T: Outside> Updater<T> {
         if !idle {
             return Err(BUSY.into());
         }
+        // Si alguien acaba de instalar otra a mano, lo que venga después es cosa de su servicio.
+        if self.changed(service) {
+            return Ok(());
+        }
+        // La app puede leerlo mientras tanto, y todavía no ha fallado nada.
+        status.error = None;
         // Lo que falle a partir de aquí cuenta como intento, también la descarga: son varios megas y, sin
         // apuntarlo, se repetiría cada pocos minutos.
         self.note(status)?;
@@ -476,8 +482,6 @@ impl<T: Outside> Updater<T> {
             [service, attempts.app.clone()]
         });
         status.attempts = attempts;
-        // La app puede leerlo mientras tanto, y todavía no ha fallado nada.
-        status.error = None;
         // Se apunta antes de ejecutarlo: si se corta, cuenta igual y se sabe qué app debe volver.
         let noted = self.note(status);
         let installed = noted.and(before).and_then(|before| match &turn {
@@ -1743,6 +1747,35 @@ mod tests {
         }
     }
 
+    /// La app lo lee en cuanto ve que hay una nueva, y la descarga puede durar minutos.
+    #[test]
+    fn mientras_se_descarga_no_queda_el_fallo_de_antes() {
+        for order in [Order::Install, Order::Scheduled] {
+            let mut scene = Scene::new("apuntado-al-descargar");
+            scene.said(&UpdateStatus {
+                latest: Some("0.2.0".into()),
+                error: Some("Sin conexión.".into()),
+                ..UpdateStatus::default()
+            });
+            let seen = Rc::new(RefCell::new(None));
+            let (read, downloads) = (seen.clone(), scene.path(FOLDER));
+            scene.fake.meanwhile = Box::new(move |url| {
+                if url.ends_with(".exe") {
+                    read.replace(Some(read_status(&downloads)));
+                }
+            });
+            assert_eq!(scene.attend(order).0, 0);
+            let status = seen.take().unwrap();
+            let expected = UpdateStatus {
+                last_check: status.last_check,
+                latest: Some("0.3.0".into()),
+                installed: Some("0.2.0".into()),
+                ..UpdateStatus::default()
+            };
+            assert_eq!(status, expected, "{order:?}");
+        }
+    }
+
     /// Si no, uno que corta el servicio cada vez se repetiría sin fin.
     #[test]
     fn el_intento_se_apunta_antes_de_ejecutar_el_instalador() {
@@ -2403,13 +2436,16 @@ mod tests {
     /// La nueva ya la atiende su servicio. Darlo por un fallo diría que no se ha podido instalar.
     #[test]
     fn si_alguien_acaba_de_instalar_a_mano_no_se_instala_ni_es_un_fallo() {
-        for meanwhile in ["SHA256SUMS", ".exe"] {
+        // Si ya se sabe antes de descargarla, tampoco se descarga.
+        for (meanwhile, asked) in [("SHA256SUMS", 2), (".minisig", 2), (".exe", 3)] {
             let mut scene = Scene::new("a-mano-antes");
             let folder = scene.folder.0.clone();
             scene.fake.meanwhile = Box::new(move |url| {
                 if url.ends_with(meanwhile) {
-                    let _held = take_turn(&folder);
+                    let held = take_turn(&folder);
                     install_by_hand(&folder);
+                    drop(held);
+                    fs::remove_file(folder.join(BY_HAND)).unwrap();
                 }
             });
             let (code, status) = scene.attend(Order::Scheduled);
@@ -2421,7 +2457,7 @@ mod tests {
                 ..UpdateStatus::default()
             };
             assert_eq!((code, status), (0, expected), "{meanwhile}");
-            assert_eq!(scene.asked().len(), 3, "{meanwhile}");
+            assert_eq!(scene.asked().len(), asked, "{meanwhile}");
             assert_eq!(scene.files(), NEW, "{meanwhile}");
 
             scene.fake.meanwhile = Box::new(|_| ());
