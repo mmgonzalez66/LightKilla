@@ -185,25 +185,27 @@ function NameField({ light: l, onRename, onNaming }: Pick<Props, "light" | "onRe
     setText(v);
     onNaming(v !== null && v.trim() !== (sent.current ?? l.name));
   };
-  const save = (name: string) => {
+  const save = async (name: string) => {
     if (name === (sent.current ?? l.name)) return;
     sent.current = name;
-    onRename(l.id, name);
+    if ((await onRename(l.id, name)) || sent.current !== name) return;
+    sent.current = null; // no se ha guardado: con Intro o al salir se vuelve a intentar
+    if (pending.current?.trim() === name) onNaming(true);
   };
   const commit = () => {
     const name = pending.current?.trim();
     write(null);
-    if (name !== undefined) save(name);
+    if (name !== undefined) void save(name);
   };
   const cancel = () => {
     const wrote = pending.current !== null;
     write(null);
-    if (wrote) save(start.current);
+    if (wrote) void save(start.current);
   };
   const pause = useEffectEvent(() => {
     const name = pending.current?.trim();
     if (!name) return; // vacío, puede que se vaya a escribir otro: se guarda al salir
-    save(name);
+    void save(name);
     onNaming(false);
   });
   useEffect(() => {
@@ -249,8 +251,8 @@ interface Props {
   onChange: (patch: Partial<Look>) => void;
   onToggle: () => void;
   onCopy: () => void;
-  /** Con la luz que se estaba editando: puede que ya no sea la elegida. */
-  onRename: (id: string, name: string) => void;
+  /** Con la luz que se estaba editando: puede que ya no sea la elegida. Da `false` si no se ha guardado. */
+  onRename: (id: string, name: string) => Promise<boolean>;
   /** Hay un nombre escrito y sin guardar, o ya no. */
   onNaming: (pending: boolean) => void;
   onHide: () => void;

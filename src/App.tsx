@@ -492,10 +492,9 @@ export default function App() {
     [accept, fail],
   );
   const rename = useCallback(
-    (id: string, name: string) => {
-      // Se guarda también al irse el campo, y puede irse porque la luz ya no está.
-      if (stateRef.current.lights.some((l) => l.id === id)) void save(renameLight(id, name));
-    },
+    // Se guarda también al irse el campo, y puede irse porque la luz ya no está: no hay nada que repetir.
+    async (id: string, name: string) =>
+      !stateRef.current.lights.some((l) => l.id === id) || save(renameLight(id, name)),
     [save],
   );
   const setHidden = useCallback(
