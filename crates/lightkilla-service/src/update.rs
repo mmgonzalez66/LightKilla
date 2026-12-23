@@ -194,21 +194,24 @@ impl<T: Outside> Updater<T> {
         }
         status.installed = Some(current);
         let idle = self.tidy(&mut status.attempts.app);
+        let mut waiting = None;
         let result = match order {
             Order::Check => self
                 .newest()
                 .and_then(|newest| self.check(newest, &mut status))
-                .map(drop),
+                // Buscar no arregla lo que no la deja instalarse: si toca esperar, el motivo sigue ahí.
+                .map(|release| waiting = self.due(release.version, &status).err()),
             Order::Install => self.update(&mut status, idle),
             Order::Scheduled => self.scheduled(&mut status, idle),
             Order::Automatic(on) => self.outside.set_automatic(on).map_err(|error| {
                 format!("No se ha podido guardar el ajuste: {error}. Vuelve a intentarlo.")
             }),
         };
-        status.error = result.err();
-        let said = write_status(&self.downloads(), &status).is_ok();
         // La tarea no lee cómo acaba, y Windows apuntaría un error en su registro cada pocos minutos.
-        match said && (status.error.is_none() || order == Order::Scheduled) {
+        let done = result.is_ok() || order == Order::Scheduled;
+        status.error = result.err().or(waiting);
+        let said = write_status(&self.downloads(), &status).is_ok();
+        match said && done {
             true => exit::DONE,
             false => exit::FAILED,
         }
@@ -500,8 +503,8 @@ impl<T: Outside> Updater<T> {
             Ok(Some(code)) => format!("el instalador ha fallado con el código {code}"),
             Ok(None) => {
                 return Err(format!(
-                    "La versión {version} tarda más de 5 minutos en instalarse. Espera unos minutos y \
-                     vuelve a buscar actualizaciones."
+                    "La versión {version} ha tardado más de 5 minutos en instalarse. Espera unos \
+                     minutos y vuelve a intentarlo."
                 ));
             }
             Err(error) => return Err(not_opened(version, &error)),
@@ -1428,6 +1431,30 @@ mod tests {
         }
     }
 
+    /// Lo que no la deja instalarse sigue ahí, y la app avisa arriba solo si hay un motivo.
+    #[test]
+    fn buscar_no_borra_por_que_no_se_instala() {
+        for (version, automatic, kept) in [
+            ("0.3.0", true, true),
+            // Apagadas no hay nada pendiente de repetir, y tampoco si es de otra versión.
+            ("0.3.0", false, false),
+            ("0.2.9", true, false),
+        ] {
+            let mut scene = Scene::new("motivo");
+            scene.fake.automatic = automatic;
+            let attempts = three_attempts(version);
+            scene.said(&UpdateStatus {
+                error: Some(attempts.error.clone()),
+                attempts: attempts.clone(),
+                ..UpdateStatus::default()
+            });
+            let (code, status) = scene.attend(Order::Check);
+            assert_eq!(code, 0, "{version} {automatic}");
+            assert_eq!(status.error, kept.then_some(attempts.error.clone()));
+            assert_eq!(status.attempts, attempts);
+        }
+    }
+
     #[test]
     fn automaticas_solo_cambia_el_ajuste() {
         let known = UpdateStatus {
@@ -2124,7 +2151,10 @@ mod tests {
             }
             running.take();
             let (code, status) = scene.attend(Order::Check);
-            assert_eq!((code, status.error), (0, None));
+            // Si se ha cortado se sabe por qué, y no manda buscar otra vez a quien acaba de hacerlo.
+            let why = status.error.unwrap_or_default();
+            assert_eq!((code, why.is_empty()), (0, ends_well));
+            assert!(!why.contains("buscar"), "{why}");
             assert_eq!(status.installed.unwrap(), version);
             assert_eq!(status.attempts == Attempts::default(), ends_well);
             assert_eq!(scene.files(), left);
