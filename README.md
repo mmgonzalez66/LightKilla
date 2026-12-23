@@ -131,8 +131,9 @@ lleva a su página. Las luces de la placa funcionan sin él.
 2. Cambia el efecto, el color, el brillo o la velocidad en el panel.
 3. Pulsa **Aplicar cambios**. Hasta entonces no se cambia nada en el componente.
 
-**Apagar todo** y **Encender todo** (la bombilla) actúan al momento, sin pulsar Aplicar. Pasa el ratón por un icono y verás
-qué hace.
+**Apagar todo** actúa al momento, sin pulsar Aplicar. Cuando están todas apagadas, ese mismo botón pasa a ser **Encender
+todo**: las enciende todas, salvo las ocultas, cada una con su último efecto y color. Pasa el ratón por un icono y verás qué
+hace.
 
 - **RAM:** se lee sola al abrir la app, y mientras tanto puedes cambiar las demás luces. Si después usas otro programa de
   luces, pulsa la tecla F5 o la flecha en círculo (**Volver a leer los componentes**).

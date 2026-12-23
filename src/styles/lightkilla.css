@@ -192,6 +192,7 @@ button[aria-busy="true"] { display: inline-flex; align-items: center; justify-co
 /* Con el panel debajo del lienzo, que los avisos tampoco tapen lo último (App.css solo deja sitio
    para la barra). Las medidas son las que ya usa para el foco. */
 @media (max-width: 760px) {
+  button.auto-btn .auto-labels { display: none; } /* solo el icono: sin su hueco */
   .app.has-alert .panel { padding-bottom: 120px; }
   .app.has-bar.has-alert .panel { padding-bottom: 180px; }
 }

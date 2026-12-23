@@ -35,7 +35,7 @@ import { arrowsMoveMonitor, isTextField, reloadsPage } from "./lib/keys";
 import {
   changes, copyLook, describe, type Edit, edits, fitLook, isOff, mergeStates, OFF, reapply, reuse, toggled, withEdits, withLook,
 } from "./lib/lights";
-import { emptyText, NOT_BACK, type Order, outcome, type Outcome, rereadText, survives, withLooks } from "./lib/orders";
+import { emptyText, lightsNext, NOT_BACK, type Order, outcome, type Outcome, rereadText, survives, withLooks } from "./lib/orders";
 import { useTheme } from "./lib/theme";
 import { getTheme } from "./lib/themes";
 import type { ApplyResult, Change, Light, Look, State } from "./lib/types";
@@ -403,12 +403,12 @@ export default function App() {
   // se leyó, y el motor decide si hace falta escribir.
   const allOff = () =>
     void sendNow("off", stateRef.current.lights.map(({ id, look }) => ({ id, look: { ...look, effect: OFF } })));
-  const isDark = (l: Light) => !l.hidden && (isOff(l) || state.lights.some((o) => o.id === l.id && isOff(o)));
-  const canLight = draft.some(isDark);
+  // Las ocultas no: nadie las ha elegido. Las que se estén editando, con lo editado.
   const allOn = () => {
-    const sent = draftRef.current.filter(isDark).map((l) => ({ id: l.id, look: l.lastOn }));
+    const sent = draftRef.current.filter((l) => !l.hidden).map((l) => ({ id: l.id, look: l.lastOn }));
     if (sent.length > 0) void sendNow("on", sent);
   };
+  const lightUp = lightsNext(state.lights) === "on";
 
   const rereadingNow = useRef(false);
   /** Vuelve a leer los componentes porque lo pide el usuario: primero el estado, que es rápido, y
@@ -849,28 +849,25 @@ export default function App() {
           )}
           <button
             className="auto-btn"
-            onClick={allOff}
+            onClick={lightUp ? allOn : allOff}
+            // Con la tecla mantenida se encenderían y apagarían sin parar.
+            onKeyDown={(e) => e.repeat && e.key === "Enter" && e.preventDefault()}
             disabled={busy || state.lights.length === 0}
-            title="Apagar todas las luces ahora, también las ocultas"
-            aria-label="Apagar todo"
+            title={lightUp ? "Encender todas las luces ahora, salvo las ocultas" : "Apagar todas las luces ahora, también las ocultas"}
+            aria-label={lightUp ? "Encender todo" : "Apagar todo"}
           >
-            {ICON_OFF}
-            <span className="auto-long">Apagar todo</span>
-            <span className="auto-short">Apagar</span>
+            {lightUp ? ICON_ON : ICON_OFF}
+            {/* Ocupa siempre lo que el texto más largo: al cambiar, no se mueve el resto de la barra. */}
+            <span className="auto-labels">
+              <span className="auto-long">{lightUp ? "Encender todo" : "Apagar todo"}</span>
+              <span className="auto-long" data-sizer aria-hidden="true">Encender todo</span>
+              <span className="auto-short">{lightUp ? "Encender" : "Apagar"}</span>
+              <span className="auto-short" data-sizer aria-hidden="true">Encender</span>
+            </span>
           </button>
           <span className="sep" />
           {/* Solo icono: `data-tip` muestra el nombre también con el foco de teclado (el title
               solo sale al pasar el ratón). */}
-          <button
-            className="icon"
-            onClick={allOn}
-            disabled={busy || !canLight}
-            title="Encender ahora las luces apagadas, salvo las ocultas"
-            aria-label="Encender todo"
-            data-tip="Encender todo"
-          >
-            {ICON_ON}
-          </button>
           <button
             className="icon"
             onClick={undo}

@@ -9,6 +9,12 @@ export type Order = "apply" | "off" | "on" | "back";
 const UNKNOWN = "Componente";
 export const NOT_BACK = "Las luces no han vuelto a como estaban";
 
+/** Lo que hace el botón de todas las luces: las apaga si hay alguna encendida, aunque esté oculta, y
+ *  las enciende si no hay ninguna. Se mira cómo están de verdad, no lo que se esté editando. Con todas
+ *  ocultas no hay ninguna que encender. */
+export const lightsNext = (lights: Light[]): "off" | "on" =>
+  lights.every(isOff) && lights.some((l) => !l.hidden) ? "on" : "off";
+
 /** «MSI PRO B650M-P no responde», «A y B no responden»; `null` si no hay ninguno. */
 function mute(names: string[]): string | null {
   if (names.length < 2) return names.length === 0 ? null : `${names[0]} no responde`;

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { changes, fitLook, isOff, mergeStates, OFF, withLook } from "./lights.ts";
-import { emptyText, type Order, outcome, rereadText, survives, withLooks } from "./orders.ts";
+import { emptyText, lightsNext, type Order, outcome, rereadText, survives, withLooks } from "./orders.ts";
 import type { ApplyResult, Change, DeviceError, Light, Look, State } from "./types.ts";
 
 const state: State = JSON.parse(readFileSync(new URL("./state.fixture.json", import.meta.url), "utf8"));
@@ -37,6 +37,32 @@ const t = (name: string, fn: () => void) => {
   catch (e) { process.exitCode = 1; console.log("FAIL", name, "\n", (e as Error).message); }
 };
 
+t("el botón apaga si hay alguna encendida, y solo enciende si están todas apagadas", () => {
+  const dark = withLooks(state.lights, allOff(state.lights));
+  const hide = (ls: Light[], ...ids: string[]) => ls.map((l) => (ids.includes(l.id) ? { ...l, hidden: true } : l));
+  assert.equal(lightsNext(state.lights), "off", "unas sí y otras no");
+  assert.equal(lightsNext(dark), "on");
+  for (const { id } of dark) {
+    const one = withLooks(dark, [{ id, look: get(dark, id).lastOn }]);
+    assert.equal(lightsNext(one), "off", `solo ${id}`);
+    assert.equal(lightsNext(hide(one, id)), "off", `solo ${id}, que está oculta`);
+  }
+  // Encender no enciende las ocultas: si no hay otras, no haría nada.
+  assert.equal(lightsNext(hide(dark, JRGB1)), "on");
+  assert.equal(lightsNext(hide(dark, ...dark.map((l) => l.id))), "off");
+  assert.equal(lightsNext([]), "off");
+});
+t("apagar todo y volver a pulsar las enciende como estaban", () => {
+  const off = run("off", state.lights, state.lights, allOff(state.lights));
+  assert.equal(lightsNext(off.lights), "on");
+  const on = run("on", off.lights, off.after, allOn(off.after));
+  assert.equal(lightsNext(on.lights), "off");
+  for (const l of state.lights.filter((x) => !x.hidden && !isOff(x))) assert.deepEqual(get(on.lights, l.id).look, l.look);
+});
+t("si la RAM no se ha podido apagar, el botón sigue ofreciendo apagar", () => {
+  const r = run("off", state.lights, state.lights, allOff(state.lights), [RAM]);
+  assert.equal(lightsNext(r.lights), "off");
+});
 t("apagar todo: solo dice «todo» si se sabe", () => {
   const off = (ls: Light[], ram?: State["ram"]) => run("off", ls, ls, allOff(ls), [], ram);
   assert.deepEqual([off(state.lights).text, off(state.lights).undo], ["Todo apagado y guardado", true]);
