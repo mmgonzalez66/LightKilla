@@ -20,6 +20,8 @@ export const openDriverSite = () => invoke<void>("open_driver_site");
 /* Actualizaciones: las hace un servicio de Windows y aquí solo se piden. Lo que salga mal en él
    llega en `error`; se rechaza si no ha podido empezar o no se sabe cómo ha acabado. */
 export const getUpdate = () => invoke<UpdateInfo>("get_update");
+/** Lo mismo que la tarea de Windows: mira y, con las automáticas, instala. */
+export const refreshUpdate = () => invoke<UpdateInfo>("refresh_update");
 export const checkUpdate = () => invoke<UpdateInfo>("check_update");
 export const installUpdate = () => invoke<UpdateInfo>("install_update");
 export const setAutoUpdate = (on: boolean) => invoke<UpdateInfo>("set_auto_update", { on });

@@ -9,7 +9,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { fitLook, withLook } from "./lights";
 import fixture from "./state.fixture.json";
 import type { ApplyResult, Change, DeviceError, Light, RamState, State, UpdateInfo } from "./types";
-import { RESTARTED_KEY } from "./updates";
+import { installsNow, RESTARTED_KEY } from "./updates";
 
 const BOARD = fixture.lights.find((l) => l.kind === "board")?.device ?? "Placa base";
 const RAM_BUSY: DeviceError = {
@@ -32,17 +32,19 @@ const isRam = (l: Light) => l.kind === "ram";
 
 /** Versión de package.json, que pone Vite (`define` en vite.config.ts). */
 declare const __APP_VERSION__: string;
-const NEW_VERSION = "0.3.0";
+const NEW_VERSION = "1.0.0";
 
 /** Las actualizaciones, también simuladas. Situaciones: `?mock=actualizacion` (hay una nueva y las
- *  automáticas están apagadas: con ellas no se avisa), `sin-actualizar` (nunca se ha comprobado: lo
- *  hace al abrir), `sin-publicar`, `error-actualizacion` (las automáticas han fallado: se avisa) o
- *  `sin-estrenar` (hay una instalada, pero al reiniciar sigue abriéndose la de antes). Con `fallo` se
- *  rechazan las órdenes. Desde la consola, `__actualizada("0.3.0")`: se ha instalado sola. */
+ *  automáticas están apagadas: con ellas no se avisa), `recien-publicada` (al abrir se encuentra una y
+ *  se instala sola), `sin-actualizar` (nunca se ha comprobado), `sin-publicar`, `error-actualizacion`
+ *  (las automáticas han fallado: se avisa) o `sin-estrenar` (hay una instalada, pero al reiniciar sigue
+ *  abriéndose la de antes). Con `fallo` se rechazan las órdenes. Desde la consola,
+ *  `__actualizada("1.0.0")`: se ha instalado sola; `__publicada("1.0.0")`: hay una nueva. */
 function mockUpdates(mode: string, wait: (ms: number) => Promise<unknown>) {
   const now = () => Math.floor(Date.now() / 1000);
   const modes: Record<string, Partial<UpdateInfo>> = {
     actualizacion: { latest: NEW_VERSION, available: true, automatic: false },
+    "recien-publicada": { latest: NEW_VERSION, available: true },
     "sin-actualizar": { latest: null, lastCheck: null },
     "sin-publicar": { latest: null },
     "error-actualizacion": {
@@ -68,12 +70,17 @@ function mockUpdates(mode: string, wait: (ms: number) => Promise<unknown>) {
   };
   const installed = (version: string) => {
     set({ latest: version, available: true, installed: version });
-    return emit("app-updated", version);
+    return emit("app-updated");
   };
+  const look = () => set({ lastCheck: now(), latest: info.latest ?? (mode === "sin-publicar" ? null : info.current) });
   Object.assign(window, {
     __actualizada: (version: string) => {
       localStorage.removeItem(RESTARTED_KEY); // con la marca de la vez anterior no se reiniciaría
       return installed(version);
+    },
+    __publicada: (version: string) => {
+      set({ latest: version, available: true });
+      return emit("app-updated");
     },
   });
 
@@ -82,10 +89,16 @@ function mockUpdates(mode: string, wait: (ms: number) => Promise<unknown>) {
       case "get_update":
         await wait(20);
         return info;
+      case "refresh_update":
+        await wait(1000);
+        reject(NO_SERVICE);
+        look();
+        if (installsNow(info) && !info.error) await wait(1500).then(() => installed(info.latest!));
+        return info;
       case "check_update":
         await wait(1000);
         reject(NO_SERVICE);
-        return set({ lastCheck: now(), latest: info.latest ?? (mode === "sin-publicar" ? null : info.current) });
+        return look();
       case "install_update":
         await wait(1500);
         reject(NO_SERVICE);

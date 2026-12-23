@@ -1,7 +1,9 @@
 // Pruebas de la lógica de actualizaciones: pnpm test:ui
+import { readFileSync } from "node:fs";
+import { mock } from "node:test";
 import {
-  canInstall, latestText, noteRestart, onlyLast, pendingRestart, relativeTime, restartBlocked, RESTARTED_KEY, showUpdatePill,
-  upToDate,
+  BUSY, CALM_MS, canInstall, installsNow, latestText, noteRestart, onlyLast, pendingRestart, relativeTime, restartBlocked,
+  RESTARTED_KEY, showUpdatePill, upToDate, watchCalm,
 } from "./updates.ts";
 import type { UpdateInfo } from "./types.ts";
 const eq = (a: unknown, b: unknown, msg: string) => {
@@ -35,6 +37,15 @@ eq(canInstall({ ...s, latest: null }), false, "instalar: sin saber cuál");
 eq(canInstall({ ...s, installed: "0.3.0" }), false, "instalar: ya instalada, solo falta reiniciar");
 eq(canInstall({ ...s, latest: "0.4.0", installed: "0.3.0" }), true, "instalar: ha salido otra después de la instalada");
 
+eq(installsNow({ ...s, automatic: true }), true, "tras buscar: con las automáticas se instala sin pulsar nada más");
+eq(installsNow(s), false, "tras buscar: con las automáticas apagadas solo se dice");
+eq(installsNow({ ...s, automatic: true, available: false }), false, "tras buscar: al día");
+eq(installsNow({ ...s, automatic: true, installed: "0.3.0" }), false, "tras buscar: ya instalada, solo falta reiniciar");
+
+// El servicio ocupado se reconoce por su texto, que está en Rust.
+const service = readFileSync(new URL("../../crates/lightkilla-core/src/service.rs", import.meta.url), "utf8");
+eq(service.includes(`"${BUSY}`), true, "ocupado: el texto es el del servicio");
+
 const same = { ...s, latest: "0.2.0", available: false };
 eq(upToDate(same), true, "al día: la abierta es la última");
 eq(upToDate({ ...same, latest: null }), false, "al día: sin nada publicado no se tiene la última");
@@ -56,6 +67,29 @@ for (let i = 0; i < 16; i++) {
   const c = { dirty: !!(i & 1), busy: !!(i & 2), closing: !!(i & 4), focused: !(i & 8) };
   eq(restartBlocked(c), i !== 0, `reinicio ${i === 0 ? "libre" : "bloqueado"}: ${JSON.stringify(c)}`);
 }
+
+// La calma antes de reiniciar: solo cuentan pulsar, escribir y girar la rueda.
+mock.timers.enable({ apis: ["setTimeout"] });
+const screen = new EventTarget();
+const heard: boolean[] = [];
+const stop = watchCalm(screen, (calm) => heard.push(calm));
+const pass = (ms: number, event?: string) => {
+  mock.timers.tick(ms);
+  if (event) screen.dispatchEvent(new Event(event));
+  return heard.splice(0);
+};
+eq(pass(CALM_MS - 1), [], "calma: aún no");
+eq(pass(1), [true], "calma: ya no se toca nada");
+for (const event of ["pointerdown", "keydown", "wheel"]) {
+  eq(pass(0, event), [false], `calma: ${event} la corta`);
+  eq(pass(CALM_MS - 1, event), [false], "calma: y cada vez se empieza a contar otra vez");
+  eq(pass(CALM_MS), [true], "calma: vuelve");
+}
+eq(pass(10, "pointermove"), [], "calma: mover el ratón no cuenta");
+pass(0, "wheel");
+stop();
+eq(pass(CALM_MS * 2, "keydown"), [], "calma: al dejar de mirar no queda nada en marcha");
+mock.timers.reset();
 
 // Reinicio automático, una vez por versión. Cada vuelta abre la app con un motor que da `installed` por
 // instalada pase lo que pase, y con los mismos pasos que useUpdates y App.

@@ -43,7 +43,7 @@ import { useTheme } from "./lib/theme";
 import { getTheme } from "./lib/themes";
 import type { ApplyResult, Change, Light, Look, State } from "./lib/types";
 import type { SettingsSectionId } from "./lib/settingsSections";
-import { noteRestart, restartBlocked, showUpdatePill, useUpdates } from "./lib/updates";
+import { noteRestart, restartBlocked, showUpdatePill, useUpdates, watchCalm } from "./lib/updates";
 import { focusSelectedMonitor } from "./lib/useDialog";
 import { useSlidingIndicator } from "./lib/useSlidingIndicator";
 import "./App.css";
@@ -118,6 +118,8 @@ type Notice = { msg: string; action?: { label: string; title?: string; run: () =
 type Failure = { n: number; text: string; read: boolean };
 /** A lo que vuelve «Deshacer»: cómo estaban las luces y lo que se estaba editando. */
 type Before = { lights: Light[]; mine: Edit[] };
+
+const RESTARTING = "Nueva versión instalada: reiniciando LightKilla…";
 
 const EMPTY: State = { lights: [], ram: "none", ramReading: false, unreachable: [], searchFailed: false, notices: [] };
 /** La RAM tiene tarjeta propia mientras no se sabe qué luces tiene. */
@@ -721,7 +723,8 @@ export default function App() {
   const focused = useSyncExternalStore(onWindowFocus, () => document.hasFocus());
   // Una instalación en marcha no cuenta: cuando acaba es cuando toca reiniciar. Una lectura, tampoco:
   // al volver a abrirse, la app lee otra vez.
-  const halfway = busy || naming || saving > 0 || updates.working === "auto";
+  const offering = !!toast?.action; // hay un «Deshacer» a la vista, que se perdería
+  const halfway = busy || naming || saving > 0 || updates.working === "auto" || offering;
   const unread = alerts.length > 0; // se irían con el reinicio, y no todos vuelven a salir
   const blocked = restartBlocked({ dirty, busy: halfway || unread, closing, focused });
   const restart = useEffectEvent(async (version: string) => {
@@ -734,23 +737,38 @@ export default function App() {
     setToast(null); // «reiniciando…» ya no es verdad
     fail([`Actualizada, pero no se pudo reiniciar sola (${failure}): ciérrala y ábrela de nuevo`]);
   });
+  const [calm, setCalm] = useState(false); // nadie toca nada: solo se mira con una versión lista
+  const awaiting = !!updates.ready && focused;
+  useEffect(() => {
+    if (!awaiting) return;
+    const stop = watchCalm(window, setCalm);
+    return () => {
+      stop();
+      setCalm(false);
+    };
+  }, [awaiting]);
   // Nueva versión instalada (por el servicio en segundo plano o desde Ajustes): reiniciar la app
-  // sola en cuanto no haya trabajo a medias. Al volver a abrirse muestra las novedades.
+  // sola en cuanto no haya trabajo a medias ni se esté usando. Al volver a abrirse muestra las novedades.
   const told = useRef(new Set<string>()); // en esta espera, lo que ya se ha avisado
   useEffect(() => {
     const version = updates.ready;
     if (version && focused && blocked) {
+      if (offering) return; // el aviso lo quitaría
       const text = `Nueva versión instalada: LightKilla se reiniciará al ${unread ? "cerrar los avisos" : "terminar los cambios"}`;
       if (!told.current.has(text)) flash(text);
       told.current.add(text);
       return;
     }
+    if (version && focused && !calm) return;
     told.current.clear(); // la próxima espera se avisa otra vez: tras otra ventana, un fallo o la cuenta atrás
     if (!version || !focused) return; // sin la ventana delante, el aviso se iría sin verse
-    flash("Nueva versión instalada: reiniciando LightKilla…");
+    flash(RESTARTING);
     const t = setTimeout(() => void restart(version), 1500);
-    return () => clearTimeout(t);
-  }, [updates.ready, blocked, unread, focused, flash]);
+    return () => {
+      clearTimeout(t);
+      setToast((now) => (now?.msg === RESTARTING ? null : now)); // si se toca algo, ya no es verdad
+    };
+  }, [updates.ready, blocked, unread, offering, calm, focused, flash]);
 
   // Novedades tras actualizar: una sola vez por arranque.
   useEffect(() => {

@@ -1,7 +1,7 @@
 /** Actualizaciones: cómo se cuenta lo que se sabe de ellas y las órdenes de Ajustes. */
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { checkUpdate, getUpdate, installUpdate, setAutoUpdate } from "./api.ts";
+import { checkUpdate, getUpdate, installUpdate, refreshUpdate, setAutoUpdate } from "./api.ts";
 import { compareVersions } from "./changelog.ts";
 import type { UpdateInfo } from "./types.ts";
 
@@ -32,6 +32,9 @@ export function latestText(u: UpdateInfo, nowMs?: number): string {
  *  que sigue a `true` entre que se instala y se reinicia. */
 export const canInstall = (u: UpdateInfo) => u.available && !!u.latest && u.latest !== u.installed;
 
+/** ¿Se instala lo que se acaba de encontrar sin pulsar nada más? */
+export const installsNow = (u: UpdateInfo) => u.automatic && canInstall(u);
+
 /** ¿Es la abierta la última publicada? Con otra más nueva ya instalada no: falta reiniciar. */
 export const upToDate = (u: UpdateInfo) => !!u.latest && !u.available && !u.installed;
 
@@ -42,6 +45,34 @@ export const showUpdatePill = (u: UpdateInfo | null) => !!u && canInstall(u) && 
  *  la nueva se abriría encima de lo que se esté usando. */
 export function restartBlocked(s: { dirty: boolean; busy: boolean; closing: boolean; focused: boolean }): boolean {
   return s.dirty || s.busy || s.closing || !s.focused;
+}
+
+/** Lo que hay que estar sin tocar nada para que la app se reinicie. */
+export const CALM_MS = 3000;
+
+/** Llama a `tell` con `true` cuando nadie toca nada en ese tiempo y con `false` en cuanto se toca algo.
+ *  Devuelve cómo dejar de mirar. */
+export function watchCalm(
+  screen: Pick<EventTarget, "addEventListener" | "removeEventListener">,
+  tell: (calm: boolean) => void,
+): () => void {
+  let timer: ReturnType<typeof setTimeout>;
+  const wait = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => tell(true), CALM_MS);
+  };
+  const touched = () => {
+    tell(false);
+    wait();
+  };
+  const events = ["pointerdown", "keydown", "wheel"];
+  // En la captura: llega aunque un diálogo se quede con la tecla.
+  for (const e of events) screen.addEventListener(e, touched, { capture: true, passive: true });
+  wait();
+  return () => {
+    clearTimeout(timer);
+    for (const e of events) screen.removeEventListener(e, touched, { capture: true });
+  };
 }
 
 /** Versión por la que la app ya se ha reiniciado sola. */
@@ -87,6 +118,9 @@ export function onlyLast<T>(read: () => Promise<T>): () => Promise<T | null> {
   };
 }
 
+/** Así empieza lo que contesta el servicio cuando está con otra petición (service.rs). */
+export const BUSY = "El servicio de LightKilla está ocupado";
+
 const readUpdate = onlyLast(() => getUpdate().catch(String));
 
 export type Updates = ReturnType<typeof useUpdates>;
@@ -121,10 +155,11 @@ export function useUpdates(onUpToDate: () => void, say: (text: string) => void) 
     const read = await readUpdate();
     if (read === null) return; // hay otra pedida después
     if (orders.current !== before) return load();
-    if (typeof read === "string") return setReadError(read);
-    accept(read);
-    // Nadie lo ha comprobado nunca: se hace ahora, sin avisos. Si falla, se ve en Ajustes.
-    if (read.lastCheck === null && before === 0) void run("check", checkUpdate);
+    if (typeof read === "string") setReadError(read);
+    else accept(read);
+    // Al abrirse, una vez y sin avisos. Si falla se ve en Ajustes, salvo que ya esté con ello la tarea de
+    // Windows: nadie lo ha pedido.
+    if (before === 0) void run("check", refreshUpdate, (why) => !why.startsWith(BUSY));
   };
 
   useEffect(() => {
@@ -134,8 +169,8 @@ export function useUpdates(onUpToDate: () => void, say: (text: string) => void) 
     return () => void un.then((f) => f(), () => {});
   }, []);
 
-  /** Da `null` si se ha rechazado o ya hay otra en marcha. */
-  const run = async (work: Work, call: () => Promise<UpdateInfo>) => {
+  /** Da `null` si se ha rechazado o ya hay otra en marcha. `counts`: si ese rechazo se enseña. */
+  const run = async (work: Work, call: () => Promise<UpdateInfo>, counts: (why: string) => boolean = () => true) => {
     if (running.current) return null;
     running.current = true;
     orders.current++;
@@ -146,7 +181,7 @@ export function useUpdates(onUpToDate: () => void, say: (text: string) => void) 
       accept(next);
       return next;
     } catch (e) {
-      setError(String(e));
+      if (counts(String(e))) setError(String(e));
       again.current = true; // puede haberse hecho igualmente, o a medias: se vuelve a leer
       return null;
     } finally {
@@ -166,8 +201,10 @@ export function useUpdates(onUpToDate: () => void, say: (text: string) => void) 
   const check = async () => {
     const next = await run("check", checkUpdate);
     if (!next || next.error) return; // el motivo sale en Ajustes
-    if (canInstall(next)) say(`Nueva versión v${next.latest} disponible`);
-    else if (next.installed) say(`La versión ${next.installed} ya está instalada`);
+    if (canInstall(next)) {
+      say(`Nueva versión v${next.latest} disponible`);
+      if (installsNow(next)) await install();
+    } else if (next.installed) say(`La versión ${next.installed} ya está instalada`);
     else nothingNew(next);
   };
   const install = async () => {
