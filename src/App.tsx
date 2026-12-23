@@ -849,7 +849,8 @@ export default function App() {
           )}
           <button
             className="auto-btn"
-            onClick={lightUp ? allOn : allOff}
+            // El segundo clic de un doble clic desharía el primero.
+            onClick={(e) => e.detail <= 1 && (lightUp ? allOn : allOff)()}
             // Con la tecla mantenida se encenderían y apagarían sin parar.
             onKeyDown={(e) => e.repeat && e.key === "Enter" && e.preventDefault()}
             disabled={busy || state.lights.length === 0}

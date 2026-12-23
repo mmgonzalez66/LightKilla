@@ -37,20 +37,24 @@ const t = (name: string, fn: () => void) => {
   catch (e) { process.exitCode = 1; console.log("FAIL", name, "\n", (e as Error).message); }
 };
 
-t("el botón apaga si hay alguna encendida, y solo enciende si están todas apagadas", () => {
+t("el botón apaga si se ve alguna encendida, y solo enciende si todas las visibles están apagadas", () => {
   const dark = withLooks(state.lights, allOff(state.lights));
   const hide = (ls: Light[], ...ids: string[]) => ls.map((l) => (ids.includes(l.id) ? { ...l, hidden: true } : l));
   assert.equal(lightsNext(state.lights), "off", "unas sí y otras no");
   assert.equal(lightsNext(dark), "on");
   for (const { id } of dark) {
     const one = withLooks(dark, [{ id, look: get(dark, id).lastOn }]);
-    assert.equal(lightsNext(one), "off", `solo ${id}`);
-    assert.equal(lightsNext(hide(one, id)), "off", `solo ${id}, que está oculta`);
+    assert.equal(lightsNext(one.map((l) => ({ ...l, hidden: false }))), "off", `solo ${id}`);
+    assert.equal(lightsNext(hide(one, id)), "on", `solo ${id}, que está oculta: no se ve`);
   }
   // Encender no enciende las ocultas: si no hay otras, no haría nada.
   assert.equal(lightsNext(hide(dark, JRGB1)), "on");
   assert.equal(lightsNext(hide(dark, ...dark.map((l) => l.id))), "off");
   assert.equal(lightsNext([]), "off");
+});
+t("con una luz sin guardar el botón sigue apagando, para poder repetirlo", () => {
+  const dark = withLooks(state.lights, allOff(state.lights));
+  assert.equal(lightsNext(dark.map((l) => (l.id === JRGB1 ? { ...l, unsaved: true } : l))), "off");
 });
 t("apagar todo y volver a pulsar las enciende como estaban", () => {
   const off = run("off", state.lights, state.lights, allOff(state.lights));

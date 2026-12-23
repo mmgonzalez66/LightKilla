@@ -9,17 +9,21 @@ export type Order = "apply" | "off" | "on" | "back";
 const UNKNOWN = "Componente";
 export const NOT_BACK = "Las luces no han vuelto a como estaban";
 
-/** Lo que hace el botón de todas las luces: las apaga si hay alguna encendida, aunque esté oculta, y
- *  las enciende si no hay ninguna. Se mira cómo están de verdad, no lo que se esté editando. Con todas
- *  ocultas no hay ninguna que encender. */
-export const lightsNext = (lights: Light[]): "off" | "on" =>
-  lights.every(isOff) && lights.some((l) => !l.hidden) ? "on" : "off";
+/** Lo que hace el botón de todas las luces: las enciende si se ven todas apagadas y, si no, las apaga.
+ *  Se mira cómo están de verdad, no lo que se esté editando. Con una sin guardar sigue apagando, para
+ *  poder repetirlo. */
+export function lightsNext(lights: Light[]): "off" | "on" {
+  const visible = lights.filter((l) => !l.hidden);
+  return visible.length > 0 && visible.every(isOff) && !lights.some((l) => l.unsaved) ? "on" : "off";
+}
+
+/** «A», «A y B», «A, B y C». */
+const listed = (names: string[]) =>
+  names.length < 2 ? names.join() : `${names.slice(0, -1).join(", ")} y ${names[names.length - 1]}`;
 
 /** «MSI PRO B650M-P no responde», «A y B no responden»; `null` si no hay ninguno. */
-function mute(names: string[]): string | null {
-  if (names.length < 2) return names.length === 0 ? null : `${names[0]} no responde`;
-  return `${names.slice(0, -1).join(", ")} y ${names[names.length - 1]} no responden`;
-}
+const mute = (names: string[]): string | null =>
+  names.length === 0 ? null : `${listed(names)} ${names.length === 1 ? "no responde" : "no responden"}`;
 
 /** Por qué no hay ninguna luz en pantalla. */
 export function emptyText({ unreachable, searchFailed }: State): string {
