@@ -8,7 +8,7 @@ use std::thread::{self, Scope};
 use std::time::{Duration, Instant};
 
 use lightkilla_core::detect::{Scan, Unopened};
-use lightkilla_core::ram::RamCause;
+use lightkilla_core::ram::{MIXED, RamCause};
 use lightkilla_core::service::ServiceError;
 use lightkilla_core::settings::{RamModule, Settings};
 use lightkilla_core::testing::{Folder, READING, hold_briefly};
@@ -2202,6 +2202,54 @@ fn un_efecto_que_ya_no_se_puede_poner_no_detiene_a_las_demas_luces() {
         };
         assert!(error.message.contains(name), "{error:?}");
         assert!(!error.message.contains("No se ha cambiado"), "{error:?}");
+    }
+}
+
+/// Lo que ha puesto otro programa no se sabe volver a poner: «Encender» recupera lo que había antes.
+#[test]
+fn un_efecto_ajeno_no_borra_el_ultimo_propio() {
+    let blue = look("static", BLUE);
+    let mut pc = Pc::with_ram("propio-ram");
+    let ids = ["ram/71", "ram/73"];
+    let all_blue = ids.map(|id| change(id, blue.clone())).to_vec();
+    assert_eq!(pc.apply(all_blue).errors, []);
+    for module in &mut pc.hw.world().modules {
+        module.look = look(MIXED, RED);
+    }
+    assert_eq!(pc.engine.read_ram().errors, []);
+    assert_eq!(pc.apply(ids.map(off).to_vec()).errors, []);
+    pc.restart();
+    for id in ids {
+        assert_eq!(pc.light(id).last_on, blue, "{id}");
+    }
+
+    let data = Folder::new("propio-placa");
+    let board = Board::new(&[]);
+    let engine = board.engine(&data);
+    let lights = engine.get_state().lights;
+    let to_blue = |l: &Light| change(&l.id, blue.clone());
+    let all_blue = lights.iter().map(to_blue).collect();
+    assert_eq!(engine.apply_looks(all_blue).unwrap().errors, []);
+    {
+        let mut memories = board.memories();
+        memories.now = DARK_BOARD.to_vec();
+        memories.now[74..84].copy_from_slice(&[0x25, 0, 0, 0, 0xa9, 0, 0, 0, 0xbf, 0]);
+    }
+    let direct = engine.get_state().lights;
+    assert!(direct.iter().all(|l| l.look.effect == "fx-37"));
+    // Basta con cambiar una para que las demás dejen de verse.
+    let first = vec![off(&direct[0].id)];
+    assert_eq!(engine.apply_looks(first).unwrap().errors, []);
+    let dark = board.engine(&data).get_state().lights;
+    assert_eq!(dark.len(), 4);
+    for light in dark {
+        assert!(light.look.is_off(), "{light:?}");
+        let on = &light.last_on;
+        assert_eq!(
+            (on.effect.as_str(), on.color),
+            ("static", BLUE),
+            "{light:?}"
+        );
     }
 }
 

@@ -966,11 +966,15 @@ fn last_on(light: &LightState, remembered: Option<&Look>) -> Look {
         })
 }
 
-/// Apunta el aspecto de las luces encendidas, para que «Encender» lo recupere.
+/// Apunta el aspecto de las luces encendidas, para que «Encender» lo recupere. El de otro programa, que
+/// no se sabe volver a poner, no sustituye a uno propio.
 fn remember_lit(settings: &mut Settings, device: &str, lights: &[LightState]) {
     for light in lights.iter().filter(|light| !light.look.is_off()) {
         let id = light_id(device, &light.key);
-        settings.last_on.insert(id, light.look.clone());
+        let own = settings.last_on.get(&id).is_some_and(|l| !l.is_foreign());
+        if !(own && light.look.is_foreign()) {
+            settings.last_on.insert(id, light.look.clone());
+        }
     }
 }
 
