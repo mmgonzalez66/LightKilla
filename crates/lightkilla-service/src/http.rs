@@ -33,6 +33,10 @@ pub const DOWNLOAD_TIME: Duration = Duration::from_secs(10 * 60);
 /// trozo.
 const STEP: Duration = Duration::from_secs(30);
 
+/// El servicio corre con la cuenta del sistema, que no tiene por qué ver el proxy que se pone el usuario.
+const UNREACHABLE: &str = "Comprueba la conexión a internet y vuelve a intentarlo. Si usas un proxy, \
+                           LightKilla puede no verlo: instala tú la versión nueva.";
+
 /// Cuánto se espera como mucho.
 #[derive(Clone, Copy)]
 struct Limits {
@@ -143,12 +147,8 @@ fn within<T: Send + 'static>(
         .map_err(|error| {
             format!("Windows no ha dejado empezar la descarga: {error}. Vuelve a intentarlo.")
         })?;
-    wait.recv_timeout(limit).unwrap_or_else(|_| {
-        Err(
-            "GitHub ha tardado demasiado. Comprueba la conexión a internet y vuelve a intentarlo."
-                .into(),
-        )
-    })
+    wait.recv_timeout(limit)
+        .unwrap_or_else(|_| Err(format!("GitHub ha tardado demasiado. {UNREACHABLE}")))
 }
 
 /// Escribe en `out` lo que haya en `address`. Falso si no existe (404).
@@ -218,7 +218,7 @@ impl From<Failure> for String {
                 "Comprueba la fecha y la hora del PC y, si tu red pide iniciar sesión en una página, \
                  hazlo. Después vuelve a intentarlo."
             }
-            _ => "Comprueba la conexión a internet y vuelve a intentarlo.",
+            _ => UNREACHABLE,
         };
         format!("No se ha podido conectar con GitHub (error {code}). {advice}")
     }
@@ -682,6 +682,7 @@ mod tests {
                 server(Duration::from_millis(50), unfinished(&pieces))
             });
             assert!(error.contains("tardado demasiado"), "{error}");
+            assert!(error.contains("proxy"), "{error}");
             assert!(start.elapsed() < Duration::from_secs(5));
         }
     }
@@ -698,6 +699,7 @@ mod tests {
             error.contains("Comprueba la conexión a internet"),
             "{error}"
         );
+        assert!(error.contains("proxy"), "{error}");
     }
 
     #[test]
