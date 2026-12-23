@@ -71,7 +71,8 @@ pub struct UpdateStatus {
     /// Por qué ha fallado la última petición.
     pub error: Option<String>,
     /// La versión instalada: la del servicio que atendió la última petición o, si acababa de
-    /// instalarla, la nueva. Nada, si mientras tanto alguien ha instalado otra a mano.
+    /// instalarla, la nueva. Nada, si al acabar había otro y no se sabe cuál, como cuando alguien
+    /// instala a mano mientras tanto.
     pub installed: Option<String>,
     /// Los intentos de instalar la última, mientras no se consiga.
     pub attempts: Attempts,

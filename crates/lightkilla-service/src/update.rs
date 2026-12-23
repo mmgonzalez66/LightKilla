@@ -192,8 +192,9 @@ impl<T: Outside> Updater<T> {
             // Ya atiende otra versión: aquel intento acabó bien, aunque nadie lo esperara.
             status.attempts = Attempts::default();
         }
-        status.installed = Some(current);
+        status.installed = Some(current.clone());
         let idle = self.tidy(&mut status.attempts.app);
+        let service = self.in_place(SERVICE_EXE);
         let mut waiting = None;
         let result = match order {
             Order::Check => self
@@ -201,8 +202,8 @@ impl<T: Outside> Updater<T> {
                 .and_then(|newest| self.check(newest, &mut status))
                 // Buscar no arregla lo que no la deja instalarse: si toca esperar, el motivo sigue ahí.
                 .map(|release| waiting = self.due(release.version, &status).err()),
-            Order::Install => self.update(&mut status, idle),
-            Order::Scheduled => self.scheduled(&mut status, idle),
+            Order::Install => self.update(&service, &mut status, idle),
+            Order::Scheduled => self.scheduled(&service, &mut status, idle),
             Order::Automatic(on) => self.outside.set_automatic(on).map_err(|error| {
                 format!("No se ha podido guardar el ajuste: {error}. Vuelve a intentarlo.")
             }),
@@ -210,6 +211,10 @@ impl<T: Outside> Updater<T> {
         // La tarea no lee cómo acaba, y Windows apuntaría un error en su registro cada pocos minutos.
         let done = result.is_ok() || order == Order::Scheduled;
         status.error = result.err().or(waiting);
+        // Si hay otro servicio, él atiende ya las peticiones. Este no sabe de qué versión es.
+        if status.installed == Some(current) && self.changed(&service) {
+            status.installed = None;
+        }
         let said = write_status(&self.downloads(), &status).is_ok();
         match said && done {
             true => exit::DONE,
@@ -304,8 +309,12 @@ impl<T: Outside> Updater<T> {
 
     /// Lo que hace la tarea cada pocos minutos: instalar la que haya si es automático y, si no, solo
     /// mirar. Si GitHub sigue mandando a la que ya se conocía, no pide nada más.
-    fn scheduled(&self, status: &mut UpdateStatus, idle: bool) -> Result<(), String> {
-        let service = self.in_place(SERVICE_EXE);
+    fn scheduled(
+        &self,
+        service: &io::Result<Option<String>>,
+        status: &mut UpdateStatus,
+        idle: bool,
+    ) -> Result<(), String> {
         let newest = self.newest()?;
         if let Some(version) = newest
             && status.latest == Some(version.to_string())
@@ -317,7 +326,7 @@ impl<T: Outside> Updater<T> {
         }
         let release = self.check(newest, status)?;
         match self.due(release.version, status)? {
-            true => self.bring(&release, &service, status, idle),
+            true => self.bring(&release, service, status, idle),
             false => Ok(()),
         }
     }
@@ -360,11 +369,15 @@ impl<T: Outside> Updater<T> {
     }
 
     /// Instala la versión publicada si es más nueva que esta.
-    fn update(&self, status: &mut UpdateStatus, idle: bool) -> Result<(), String> {
-        let service = self.in_place(SERVICE_EXE);
+    fn update(
+        &self,
+        service: &io::Result<Option<String>>,
+        status: &mut UpdateStatus,
+        idle: bool,
+    ) -> Result<(), String> {
         let release = self.check(self.newest()?, status)?;
         match release.version > self.current {
-            true => self.bring(&release, &service, status, idle),
+            true => self.bring(&release, service, status, idle),
             false => Ok(()),
         }
     }
@@ -417,11 +430,7 @@ impl<T: Outside> Updater<T> {
             return Err(BUSY.into());
         }
         // Se mira ahora, que ya no puede empezar nadie más.
-        if let (Ok(before), Ok(now)) = (service, self.in_place(SERVICE_EXE))
-            && *before != now
-        {
-            // Han instalado otra a mano y ya la atiende su servicio. Este no sabe cuál es.
-            status.installed = None;
+        if self.changed(service) {
             return Ok(());
         }
 
@@ -538,6 +547,11 @@ impl<T: Outside> Updater<T> {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error),
         }
+    }
+
+    /// ¿Hay ahora otro servicio que el de esa huella? Si no se puede leer, no se sabe y da falso.
+    fn changed(&self, before: &io::Result<Option<String>>) -> bool {
+        matches!((before, self.in_place(SERVICE_EXE)), (Ok(before), Ok(now)) if *before != now)
     }
 
     /// ¿Ha copiado el instalador los dos programas? `before` son las huellas de los de antes.
@@ -1010,6 +1024,7 @@ mod tests {
     impl Outside for &Fake {
         fn redirect(&self, url: &str) -> Result<Option<String>, String> {
             assert_eq!(url, format!("{RELEASES}/latest/download/SHA256SUMS"));
+            (self.meanwhile)(url);
             self.newest.clone()
         }
 
@@ -2018,7 +2033,9 @@ mod tests {
         let error = status.error.unwrap();
         assert!(error.contains("código 3"), "{error}");
         assert!(error.contains("vuelve a instalar LightKilla"), "{error}");
-        assert_eq!((code, status.installed.as_deref()), (1, Some("0.2.0")));
+        // Si el servicio que queda es otro, este no sabe cuál es.
+        let known = (program == APP).then_some("0.2.0");
+        assert_eq!((code, status.installed.as_deref()), (1, known));
         (scene, held)
     }
 
@@ -2316,6 +2333,42 @@ mod tests {
             let (code, status) = scene.attend(Order::Scheduled);
             assert_eq!((code, status.error), (0, None));
             assert_eq!(status.installed.unwrap(), "0.3.0");
+        }
+    }
+
+    /// Puede ser una anterior. Si se quedara apuntada esta, la app diría que ya está instalada.
+    #[test]
+    fn si_alguien_instala_otra_a_mano_mientras_se_mira_no_se_apunta_esta() {
+        for order in [Order::Check, Order::Install, Order::Scheduled] {
+            // Mientras contesta a la primera petición o a la última.
+            for (automatic, last) in [
+                (true, "SHA256SUMS"),
+                (true, ".minisig"),
+                (false, "SHA256SUMS"),
+            ] {
+                let mut scene = Scene::new("a-mano-anterior");
+                scene.fake.automatic = automatic;
+                let folder = scene.folder.0.clone();
+                scene.write(SERVICE, "servicio 0.3.0");
+                scene.write(APP, "app 0.3.0");
+                scene.said(&UpdateStatus {
+                    latest: last.starts_with("SHA").then(|| "0.3.0".into()),
+                    ..UpdateStatus::default()
+                });
+                scene.fake.meanwhile = Box::new(move |url| {
+                    if url.ends_with(last) {
+                        drop(take_turn(&folder));
+                        fs::remove_file(folder.join(BY_HAND)).unwrap();
+                        fs::write(folder.join(SERVICE), "servicio 0.2.0").unwrap();
+                        fs::write(folder.join(APP), "app 0.2.0").unwrap();
+                        write_status(&folder.join(FOLDER), &UpdateStatus::default()).unwrap();
+                    }
+                });
+                let (code, status) = scene.attend(order);
+                assert_eq!((code, status.error), (0, None), "{order:?} {last}");
+                assert_eq!(status.installed, None, "{order:?} {last}");
+                assert_eq!(scene.files(), OLD, "{order:?} {last}");
+            }
         }
     }
 
