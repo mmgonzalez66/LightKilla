@@ -3,7 +3,7 @@
 Todos los cambios relevantes de LightKilla se documentan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
-## [Sin publicar]
+## [0.2.2] - 2026-12-23
 
 ### Novedades
 
