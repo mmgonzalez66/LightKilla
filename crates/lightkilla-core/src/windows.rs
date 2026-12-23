@@ -33,11 +33,15 @@ use windows_sys::Win32::UI::Shell::{FOLDERID_ProgramFiles, SHGetKnownFolderPath}
 use crate::detect::HidEntry;
 
 /// Ejecutable en minúsculas y nombre del juego. Con ellos abiertos no se toca la RAM.
-const GAMES: [(&str, &str); 7] = [
+const GAMES: [(&str, &str); 11] = [
+    ("valorant.exe", "VALORANT"),
     ("valorant-win64-shipping.exe", "VALORANT"),
     ("league of legends.exe", "League of Legends"),
     ("leagueclient.exe", "League of Legends"),
     ("leagueclientux.exe", "League of Legends"),
+    ("tftclient.exe", "Teamfight Tactics"),
+    ("tftclient-win64-shipping.exe", "Teamfight Tactics"),
+    ("lion.exe", "2XKO"),
     ("cs2.exe", "CS2"),
     ("faceit.exe", "FACEIT"),
     ("faceitclient.exe", "FACEIT"),
@@ -367,10 +371,14 @@ mod tests {
     #[test]
     fn juegos_que_bloquean_la_ram() {
         for (name, game) in [
+            ("VALORANT.exe", "VALORANT"),
             ("VALORANT-Win64-Shipping.exe", "VALORANT"),
             ("League of Legends.exe", "League of Legends"),
             ("LeagueClient.exe", "League of Legends"),
             ("LeagueClientUx.exe", "League of Legends"),
+            ("TFTClient.exe", "Teamfight Tactics"),
+            ("TFTClient-Win64-Shipping.exe", "Teamfight Tactics"),
+            ("Lion.exe", "2XKO"),
             ("cs2.exe", "CS2"),
             ("FACEIT.exe", "FACEIT"),
             ("faceitclient.exe", "FACEIT"),
