@@ -214,13 +214,13 @@ impl<T: Outside> Updater<T> {
         status.installed = Some(current.clone());
         let idle = self.tidy(&mut status.attempts.app);
         let service = self.in_place(SERVICE_EXE);
-        let mut waiting = None;
         let result = match order {
+            // Un error es solo que no se ha podido mirar. Si es automático, la app sigue con
+            // `instalar`, que no espera por los intentos de antes.
             Order::Check => self
                 .newest()
                 .and_then(|newest| self.check(newest, &mut status))
-                // Buscar no arregla lo que no la deja instalarse: si toca esperar, el motivo sigue ahí.
-                .map(|release| waiting = self.due(release.version, &status).err()),
+                .map(drop),
             Order::Install => self.update(&service, &mut status, idle),
             Order::Scheduled => self.scheduled(&service, &mut status, idle),
             Order::Automatic(on) => self.outside.set_automatic(on).map_err(|error| {
@@ -229,7 +229,7 @@ impl<T: Outside> Updater<T> {
         };
         // La tarea no lee cómo acaba, y Windows apuntaría un error en su registro cada pocos minutos.
         let done = result.is_ok() || order == Order::Scheduled;
-        status.error = result.err().or(waiting);
+        status.error = result.err();
         // Si hay otro servicio, él atiende ya las peticiones. Este no sabe de qué versión es.
         if status.installed == Some(current) && self.changed(&service) {
             status.installed = None;
@@ -1489,27 +1489,33 @@ mod tests {
         }
     }
 
-    /// Lo que no la deja instalarse sigue ahí, y la app avisa arriba solo si hay un motivo.
+    /// Al buscar con las automáticas encendidas, la app sigue con la instalación si no hay ningún error: el
+    /// de un intento de antes la pararía. Si no llega a seguir, la tarea vuelve a dejar el motivo.
     #[test]
-    fn buscar_no_borra_por_que_no_se_instala() {
-        for (version, automatic, kept) in [
-            ("0.3.0", true, true),
-            // Apagadas no hay nada pendiente de repetir, y tampoco si es de otra versión.
-            ("0.3.0", false, false),
-            ("0.2.9", true, false),
-        ] {
-            let mut scene = Scene::new("motivo");
-            scene.fake.automatic = automatic;
-            let attempts = three_attempts(version);
+    fn buscar_no_se_para_en_lo_que_fallo_antes() {
+        // En la primera espera y en la de una semana.
+        for count in [1, 8] {
+            let scene = Scene::new("buscar-tras-fallar");
+            let attempts = Attempts {
+                count,
+                ..three_attempts("0.3.0")
+            };
             scene.said(&UpdateStatus {
+                latest: Some("0.3.0".into()),
                 error: Some(attempts.error.clone()),
                 attempts: attempts.clone(),
                 ..UpdateStatus::default()
             });
             let (code, status) = scene.attend(Order::Check);
-            assert_eq!(code, 0, "{version} {automatic}");
-            assert_eq!(status.error, kept.then_some(attempts.error.clone()));
+            assert_eq!((code, status.error), (0, None), "{count}");
             assert_eq!(status.attempts, attempts);
+            let (_, status) = scene.attend(Order::Scheduled);
+            assert_eq!(status.error, Some(attempts.error), "{count}");
+            assert_eq!(scene.programs(), OLD);
+
+            let (code, status) = scene.attend(Order::Install);
+            assert_eq!((code, status.error), (0, None), "{count}");
+            assert_eq!(scene.programs(), NEW);
         }
     }
 
@@ -2260,10 +2266,7 @@ mod tests {
             }
             running.take();
             let (code, status) = scene.attend(Order::Check);
-            // Si se ha cortado se sabe por qué, y no manda buscar otra vez a quien acaba de hacerlo.
-            let why = status.error.unwrap_or_default();
-            assert_eq!((code, why.is_empty()), (0, ends_well));
-            assert!(!why.contains("buscar"), "{why}");
+            assert_eq!((code, status.error), (0, None));
             assert_eq!(status.installed.unwrap(), version);
             assert_eq!(status.attempts == Attempts::default(), ends_well);
             assert_eq!(scene.files(), left);
