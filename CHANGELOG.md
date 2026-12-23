@@ -3,6 +3,12 @@
 Todos los cambios relevantes de LightKilla se documentan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [0.2.1] - 2026-12-23
+
+### Cambios
+
+- **Una versión pequeña para estrenar las actualizaciones automáticas.** La app funciona igual que la 0.2.0. Si lees esto sin haber instalado nada a mano, es que LightKilla se ha actualizado sola.
+
 ## [0.2.0] - 2026-12-22
 
 ### Novedades

@@ -44,12 +44,16 @@ Con la versión 0.1.0, el 22 de diciembre de 2026, en el PC del autor:
   volviendo a leerlo de cada componente, y no quedó ninguno sin guardar.
 - Después apagó la RAM, y también lo confirmó.
 
+Con la 0.2.0, el 23 de diciembre de 2026, en ese mismo PC:
+
+- El instalador publicado la puso encima de otra 0.2.0 anterior.
+- Su servicio puso en blanco fijo los dos módulos de RAM, y lo confirmó volviendo a leerlo de cada uno.
+
 Falta por probar:
 
 - Que las luces que pone LightKilla sigan igual tras apagar el PC del todo. Con las luces apagadas sí se comprobó, el 21 de
   diciembre de 2026, antes de la primera versión.
-- De la 0.2.0, lo que hacen [sus servicios](#qué-deja-en-tu-pc) (cambiar la RAM sin pedir permisos y actualizarse sola) y su
-  instalador, en un PC de verdad.
+- Que se actualice sola en un PC de verdad. En una máquina de GitHub, el instalador ya se prueba con cada cambio.
 - Cualquier otro modelo de la tabla de compatibles.
 
 El resto se ha probado con aparatos simulados.
