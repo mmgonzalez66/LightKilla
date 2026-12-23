@@ -205,13 +205,14 @@ function Test-OverPublished {
     Write-Host '--- Instalar la versión publicada'
     Install-App
     Assert-Equal 'la versión de la app' (Get-Version $app) (Get-Version $Instalador)
-    # Así deja escrito su estado, y la nueva tiene que entenderlo.
-    Start-UpdateTask
 
+    # La tarea de la publicada no se inicia: dejaría apuntado qué hay publicado y la nueva no comprobaría su
+    # firma. Y si estuviera rota, tampoco dejaría publicar la que la arreglara.
     Write-Host '--- Ponerle encima la nueva'
     Assert-Equal 'el instalador acaba bien' (Update-App) 0
     Assert-Installed (Get-Version $Nuevo)
-    # Si la nueva no pudiera mirar qué hay publicado, tampoco recibiría la que lo arreglara.
+    # Sin nada apuntado de antes, lo descarga y comprueba su firma. Si no pudiera, tampoco recibiría la que lo
+    # arreglara.
     Start-UpdateTask
     Assert-Equal 'ha podido mirar qué hay publicado' (Get-UpdateError) ''
 
