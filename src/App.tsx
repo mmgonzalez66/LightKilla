@@ -407,7 +407,12 @@ export default function App() {
     stuck?: string[],
   ) => {
     const back = { label: "Deshacer", run: () => putBack(before) };
-    const show = ({ text, undo }: Outcome) => text && flash(text, undo ? back : undefined);
+    // Lo que se estaba editando se ha quitado del borrador, haya cambiado alguna luz o no.
+    const lost = kind !== "back" && before.mine.length > 0;
+    const show = ({ text, undo }: Outcome) => {
+      if (text) flash(text, undo || lost ? back : undefined);
+      else bringBack(before.mine, editsNow()); // ha fallado sin cambiar nada: se sigue con ello
+    };
     return send(kind, withLooks(draftRef.current, sent), sent, show, stuck);
   };
   const putBack = async (before: Before) => {

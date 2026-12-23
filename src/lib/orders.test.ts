@@ -118,6 +118,10 @@ t("falla y no ha cambiado nada: solo el error", () => {
   const before = withLooks(state.lights, allOff(noRam));
   const r = run("off", before, before, allOff(before), [RAM]);
   assert.deepEqual([r.text, r.undo], [null, false]);
+  // Al encender, igual: sin aviso, la app repone lo que se estaba editando.
+  const ram = state.lights.filter((l) => l.id === RAM2);
+  const on = run("on", ram, ram, allOn(ram), [RAM]);
+  assert.deepEqual([on.text, on.undo], [null, false]);
 });
 t("el aparato que falla ha cambiado a medias: se dice y se puede deshacer", () => {
   const board = state.lights.filter((l) => l.kind === "board");

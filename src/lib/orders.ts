@@ -83,7 +83,8 @@ export function stuckText(names: string[]): string | null {
 }
 
 export interface Outcome {
-  /** Aviso, además de los errores; `null` si no hay nada más que decir. */
+  /** Aviso, además de los errores; `null` si no hay nada más que decir: al apagar o encender, que ha
+   *  fallado y no ha cambiado nada. */
   text: string | null;
   /** Con «Deshacer». */
   undo: boolean;
