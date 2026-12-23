@@ -164,21 +164,53 @@ function LengthField({ value, max, changed, onChange }: { value: number; max: nu
   );
 }
 
-/** Se guarda con Intro o al salir; Esc lo deja como estaba. */
+/** Lo que se espera sin escribir para guardar un nombre. */
+const NAME_PAUSE_MS = 800;
+
+/** Se guarda con Intro, al salir o tras una pausa, porque al cerrar la ventana el campo no se entera. Esc
+ *  lo deja como estaba al empezar a escribir. */
 function NameField({ light: l, onRename, onNaming }: Pick<Props, "light" | "onRename" | "onNaming">) {
   const [text, setText] = useState<string | null>(null);
   // Lo escrito y sin guardar. En un ref: se vacía en el acto y no se guarda dos veces.
   const pending = useRef<string | null>(null);
+  // Desde que se empezó a escribir: el nombre que había y el último que se ha mandado guardar.
+  const start = useRef(l.name);
+  const sent = useRef<string | null>(null);
   const write = (v: string | null) => {
+    if (text === null) {
+      start.current = l.name;
+      sent.current = null;
+    }
     pending.current = v;
     setText(v);
-    onNaming(v !== null && v.trim() !== l.name);
+    onNaming(v !== null && v.trim() !== (sent.current ?? l.name));
+  };
+  const save = (name: string) => {
+    if (name === (sent.current ?? l.name)) return;
+    sent.current = name;
+    onRename(l.id, name);
   };
   const commit = () => {
     const name = pending.current?.trim();
     write(null);
-    if (name !== undefined && name !== l.name) onRename(l.id, name);
+    if (name !== undefined) save(name);
   };
+  const cancel = () => {
+    const wrote = pending.current !== null;
+    write(null);
+    if (wrote) save(start.current);
+  };
+  const pause = useEffectEvent(() => {
+    const name = pending.current?.trim();
+    if (!name) return; // vacío, puede que se vaya a escribir otro: se guarda al salir
+    save(name);
+    onNaming(false);
+  });
+  useEffect(() => {
+    if (text === null) return;
+    const t = setTimeout(() => pause(), NAME_PAUSE_MS);
+    return () => clearTimeout(t);
+  }, [text]);
   // Pulsar otra tarjeta la elige antes de que el campo pierda el foco: el panel se va entero, sin
   // `onBlur`. Lo pendiente se guarda al desmontar.
   const leave = useEffectEvent(commit);
@@ -189,7 +221,7 @@ function NameField({ light: l, onRename, onNaming }: Pick<Props, "light" | "onRe
       name="name"
       className="name-input"
       aria-label="Nombre de la luz"
-      title="Se guarda con Intro o al salir. Vacío, vuelve el de serie"
+      title="Se guarda solo. Vacío, vuelve el de serie"
       placeholder="Nombre de serie"
       maxLength={40}
       spellCheck={false}
@@ -198,7 +230,7 @@ function NameField({ light: l, onRename, onNaming }: Pick<Props, "light" | "onRe
       onBlur={commit}
       onKeyDown={(e) => {
         if (e.key === "Enter") commit();
-        else if (e.key === "Escape") write(null);
+        else if (e.key === "Escape") cancel();
       }}
     />
   );
