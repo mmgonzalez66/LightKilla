@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { changes, fitLook, isOff, mergeStates, OFF, withLook } from "./lights.ts";
-import { emptyText, lightsNext, type Order, outcome, rereadText, survives, withLooks } from "./orders.ts";
+import { emptyText, lightsNext, type Order, outcome, rereadText, stuckText, survives, wayBack, withLooks } from "./orders.ts";
 import type { ApplyResult, Change, DeviceError, Light, Look, State } from "./types.ts";
 
 const fixture: State = JSON.parse(readFileSync(new URL("./state.fixture.json", import.meta.url), "utf8"));
@@ -202,6 +202,30 @@ t("deshacer: si falla en parte se vuelve a ofrecer; si no, no", () => {
   assert.ok(isOff(get(part.after, RAM1)));
   const none = run("back", off, off, sent.filter((c) => c.id === RAM1), [RAM]);
   assert.deepEqual([none.text, none.undo], ["Las luces no han vuelto a como estaban", true]);
+});
+t("deshacer: la luz que tenía un efecto de otro programa se queda fuera, y se dice", () => {
+  // Ese efecto solo está entre los de la luz mientras lo lleva puesto.
+  const alien = { id: "fx-30", name: "Efecto n.º 30", color: false, brightness: false, speed: false };
+  const before = state.lights.map((l) =>
+    l.id === JRGB1 ? { ...l, effects: [...l.effects, alien], look: { ...l.look, effect: alien.id } } : l,
+  );
+  const off = withLooks(state.lights, allOff(state.lights));
+  const { sent, stuck } = wayBack(before, off);
+  assert.deepEqual(stuck, ["JRGB1"]);
+  assert.ok(!sent.some((c) => c.id === JRGB1));
+  assert.ok(sent.some((c) => c.id === VENT));
+  const lights = withLooks(off, sent);
+  const said = (names: string[], errors: DeviceError[] = []) => outcome("back", sent, off, { state: { ...state, lights }, errors }, lights, names);
+  const why = "JRGB1 no puede volver a como estaba: tenía un efecto que LightKilla no sabe poner";
+  assert.deepEqual(said(stuck), { text: `Las demás luces vuelven a estar como antes. ${why}`, undo: false });
+  assert.deepEqual(said(stuck, [RAM]), { text: `Las demás luces vuelven a estar como antes. ${why}`, undo: true });
+  assert.match(said(["JRGB1", "RAM 1"]).text!, /\. JRGB1 y RAM 1 no pueden volver a como estaban: tenían un efecto que /);
+  // Si era la única, no hay «demás».
+  assert.equal(stuckText(stuck), why);
+  assert.equal(stuckText([]), null);
+  // Mientras siga puesto no hay nada que devolver, y apagada no hace falta ningún efecto.
+  assert.deepEqual(wayBack(before, before), { sent: [], stuck: [] });
+  assert.deepEqual(wayBack(off, state.lights).stuck, []);
 });
 t("aplicar: conserva el borrador del aparato que falla y no dice nada", () => {
   const draft = edit(edit(state.lights, RAM1, { brightness: 20 }), JRGB1, { brightness: 20 });

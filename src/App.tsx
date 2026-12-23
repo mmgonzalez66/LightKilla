@@ -33,9 +33,12 @@ import { applyLooks, getState, hideLight, openDriverSite, readRam, renameLight, 
 import { type ChangelogEntry, hasUnseenVersion, markSeen, parseChangelog, whatsNewToShow } from "./lib/changelog";
 import { arrowsMoveMonitor, isTextField, reloadsPage } from "./lib/keys";
 import {
-  changes, copyLook, describe, type Edit, edits, fitLook, isOff, mergeStates, OFF, reapply, reuse, toggled, withEdits, withLook,
+  absent, awayEdits, canShow, changes, copyLook, describe, type Edit, edits, fitLook, isOff, mergeStates, OFF, reapply, reuse,
+  toggled, withEdits, withLook,
 } from "./lib/lights";
-import { emptyText, lightsNext, NOT_BACK, type Order, outcome, type Outcome, rereadText, survives, withLooks } from "./lib/orders";
+import {
+  emptyText, lightsNext, NOT_BACK, type Order, outcome, type Outcome, rereadText, stuckText, survives, wayBack, withLooks,
+} from "./lib/orders";
 import { useTheme } from "./lib/theme";
 import { getTheme } from "./lib/themes";
 import type { ApplyResult, Change, Light, Look, State } from "./lib/types";
@@ -113,6 +116,8 @@ const ICON_AUTO = <IconAuto />;
 type Notice = { msg: string; action?: { label: string; title?: string; run: () => void } };
 /** Error a la vista. `read`: de una lectura de la RAM. */
 type Failure = { n: number; text: string; read: boolean };
+/** A lo que vuelve «Deshacer»: cómo estaban las luces y lo que se estaba editando. */
+type Before = { lights: Light[]; mine: Edit[] };
 
 const EMPTY: State = { lights: [], ram: "none", ramReading: false, unreachable: [], searchFailed: false, notices: [] };
 /** La RAM tiene tarjeta propia mientras no se sabe qué luces tiene. */
@@ -142,6 +147,7 @@ export default function App() {
   const [draft, setDraft] = useState<Light[]>([]);
   const stateRef = useRef(EMPTY);
   const draftRef = useRef<Light[]>([]);
+  const away = useRef<Edit[]>([]); // lo editado en luces que ahora no están: vuelve con ellas
   const [selected, setSelected] = useState<string | null>(null);
   const selectedRef = useRef<string | null>(null);
   // Sentido del último cambio de luz (1: hacia la derecha, -1: izquierda): el panel entra desde
@@ -169,7 +175,7 @@ export default function App() {
   const [polite, setPolite] = useState({ n: 0, text: "" });
   const [assertive, setAssertive] = useState({ n: 0, text: "" });
 
-  const history = useRef<{ stack: Edit[][]; last: number }>({ stack: [], last: 0 });
+  const history = useRef<{ stack: Edit[][]; last: number; light: string | null }>({ stack: [], last: 0, light: null });
   const [canUndo, setCanUndo] = useState(false);
   const [showKeys, setShowKeys] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -226,9 +232,11 @@ export default function App() {
     setSelected(id);
   }, []);
   const resetHistory = useCallback(() => {
-    history.current = { stack: [], last: 0 };
+    history.current = { stack: [], last: 0, light: null };
     setCanUndo(false);
   }, []);
+  /** Todo lo que se está editando. */
+  const editsNow = useCallback(() => [...edits(draftRef.current, stateRef.current.lights), ...away.current], []);
 
   const lastRead = useRef(-Infinity);
   /** Enseña lo que ha devuelto el motor, sin perder lo que se está editando salvo donde `keep`
@@ -248,7 +256,9 @@ export default function App() {
       stateRef.current = now;
       setState(now);
       setError(null);
-      edit(mergeStates(draftRef.current, prev.lights, lights, keep));
+      const back = away.current;
+      away.current = awayEdits(draftRef.current, prev.lights, lights, keep, back);
+      edit(mergeStates(draftRef.current, prev.lights, lights, keep, back));
       select(nextChoice(prev, now, selectedRef.current));
       if (!sameNotices) {
         // Cerrado, un aviso no vuelve mientras siga llegando; si deja de llegar, se olvida.
@@ -362,13 +372,13 @@ export default function App() {
   /** Manda `sent` y deja en el borrador lo que ha devuelto el motor; de `target` (el borrador que
    *  se quería) queda lo que diga `survives`. Da `false` si la orden se ha rechazado entera. */
   const send = useCallback(
-    (kind: Order, target: Light[], sent: Change[], show: (o: Outcome) => void) => {
+    (kind: Order, target: Light[], sent: Change[], show: (o: Outcome) => void, stuck?: string[]) => {
       const before = stateRef.current.lights;
       return order(() => applyLooks(sent), (r) => {
         draftRef.current = target;
         accept(r.state, survives(kind, sent, r.errors));
         resetHistory();
-        show(outcome(kind, sent, before, r, draftRef.current));
+        show(outcome(kind, sent, before, r, draftRef.current, stuck));
       });
     },
     [order, accept, resetHistory],
@@ -387,16 +397,26 @@ export default function App() {
   }, [send, flash]);
 
   /** Pone esos aspectos ya, sin pasar por el borrador, y ofrece volver a `before`. */
-  const sendNow = (kind: Order, sent: Change[], before = stateRef.current.lights) => {
+  const sendNow = (
+    kind: Order,
+    sent: Change[],
+    before: Before = { lights: stateRef.current.lights, mine: editsNow() },
+    stuck?: string[],
+  ) => {
     const back = { label: "Deshacer", run: () => putBack(before) };
-    return send(kind, withLooks(draftRef.current, sent), sent, ({ text, undo }) => text && flash(text, undo ? back : undefined));
+    const show = ({ text, undo }: Outcome) => text && flash(text, undo ? back : undefined);
+    return send(kind, withLooks(draftRef.current, sent), sent, show, stuck);
   };
-  const putBack = async (before: Light[]) => {
-    const { lights } = stateRef.current;
-    const sent = changes(withLooks(lights, before), lights);
-    if (sent.length === 0 || (await sendNow("back", sent, before))) return;
-    // Rechazada entera: el aviso con el que se ha pedido ya no está, y sin él no se podría repetir.
-    flash(NOT_BACK, { label: "Deshacer", run: () => putBack(before) });
+  const putBack = async (before: Before) => {
+    const since = editsNow();
+    const { sent, stuck } = wayBack(before.lights, stateRef.current.lights);
+    const why = stuckText(stuck);
+    if (sent.length > 0 && !(await sendNow("back", sent, before, stuck))) {
+      // Rechazada entera: el aviso con el que se ha pedido ya no está, y sin él no se podría repetir.
+      return flash(NOT_BACK, { label: "Deshacer", run: () => putBack(before) });
+    }
+    if (sent.length === 0 && why) flash(why);
+    bringBack(before.mine, since);
   };
 
   // Todas, también las ocultas y las que parecen apagadas: de la RAM solo se sabe lo último que
@@ -479,22 +499,30 @@ export default function App() {
   const restore = useCallback(
     (list: Edit[]) => {
       const { lights } = stateRef.current;
-      const visible = list.filter((e) => lights.some((l) => l.id === e.id && !l.hidden));
-      edit(reuse(draftRef.current, withEdits(lights, visible)));
+      away.current = absent(list, lights);
+      const fits = (l: Light, e: Edit) => l.id === e.id && !l.hidden && canShow(l, e.look) && canShow(l, e.lastOn);
+      edit(reuse(draftRef.current, withEdits(lights, list.filter((e) => lights.some((l) => fits(l, e))))));
     },
     [edit],
   );
-  /** Guarda lo editado para deshacer; los cambios seguidos (un deslizador) se agrupan. */
-  const checkpoint = useCallback((alone = false) => {
-    const h = history.current;
-    const now = Date.now();
-    if (alone || now - h.last > 700) {
-      h.stack.push(edits(draftRef.current, stateRef.current.lights));
-      if (h.stack.length > 50) h.stack.shift();
-      setCanUndo(true);
-    }
-    h.last = alone ? 0 : now;
-  }, []);
+  /** Repone esas ediciones, salvo en las luces que se han vuelto a editar (`since`). */
+  const bringBack = (list: Edit[], since: Edit[]) =>
+    restore([...since, ...list.filter((e) => !since.some((s) => s.id === e.id))]);
+  /** Guarda lo editado para deshacer. Los cambios seguidos en una misma luz (un deslizador) se agrupan. */
+  const checkpoint = useCallback(
+    (light: string | null = null) => {
+      const h = history.current;
+      const now = Date.now();
+      if (light === null || light !== h.light || now - h.last > 700) {
+        h.stack.push(editsNow());
+        if (h.stack.length > 50) h.stack.shift();
+        setCanUndo(true);
+      }
+      h.light = light;
+      h.last = now;
+    },
+    [editsNow],
+  );
 
   const undo = () => {
     if (running.current) return;
@@ -508,7 +536,7 @@ export default function App() {
 
   const discard = () => {
     // Se puede deshacer (Ctrl+Z) por si Esc se pulsó sin querer: se avisa y se ofrece.
-    checkpoint(true);
+    checkpoint();
     const snap = history.current.stack[history.current.stack.length - 1];
     restore([]);
     flash(
@@ -516,12 +544,14 @@ export default function App() {
       {
         label: "Deshacer",
         title: "Deshacer (Ctrl+Z)",
-        // Recupera justo lo descartado, aunque después haya habido otros cambios.
+        // Recupera lo descartado sin perder los cambios que haya habido después.
         run: () => {
           const h = history.current;
+          const since = editsNow();
           if (h.stack[h.stack.length - 1] === snap) h.stack.pop();
+          else checkpoint();
           setCanUndo(h.stack.length > 0);
-          restore(snap);
+          bringBack(snap, since);
         },
       },
       "Cambios descartados. Ctrl+Z los recupera.",
@@ -534,7 +564,7 @@ export default function App() {
       if (!l || running.current) return;
       const next = withLook(l, look(l));
       if (JSON.stringify(next) === JSON.stringify(l)) return;
-      checkpoint();
+      checkpoint(id);
       edit(draftRef.current.map((x) => (x === l ? next : x)));
     },
     [checkpoint, edit],
@@ -562,10 +592,12 @@ export default function App() {
       return withLook(l, look);
     });
     if (copied === 0) return flash("Ninguna otra luz tiene este efecto: siguen como estaban");
-    checkpoint(true);
+    const others = missing === 1 ? "; 1 no tiene este efecto y sigue como estaba" : `; ${missing} no tienen este efecto y siguen como estaban`;
+    const rest = missing > 0 ? others : "";
+    if (changes(next, draftRef.current).length === 0) return flash(`Las demás luces ya estaban así${rest}`);
+    checkpoint();
     edit(next);
-    const rest = missing === 1 ? "; 1 no tiene este efecto y sigue como estaba" : `; ${missing} no tienen este efecto y siguen como estaban`;
-    flash(`Copiado a ${plural(copied, "luz", "luces")}${missing > 0 ? rest : ""}`);
+    flash(`Copiado a ${plural(copied, "luz", "luces")}${rest}`);
   }, [checkpoint, edit, flash]);
 
   const hide = useCallback(async () => {

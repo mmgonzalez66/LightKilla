@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  changes, copyLook, describe, deviceLabels, edits, fitLook, LABEL_H, ledOf, mergeStates, OFF, placeLights,
+  awayEdits, canShow, changes, copyLook, describe, deviceLabels, edits, fitLook, LABEL_H, ledOf, mergeStates, OFF, placeLights,
   RAINBOW, reapply, type Rect, sameLook, SWATCHES, tileInfo, toggled, withEdits, withLook,
 } from "./lights.ts";
 import { contrast } from "./themes.ts";
@@ -183,6 +183,31 @@ t("mergeStates: tras aplicar con un error solo sobrevive lo de ese aparato", () 
   assert.deepEqual(changes(m, next), [{ id: RAM1, look: { ...light(RAM1).look, color: "#ff0000" } }]);
   const nada = mergeStates(draft, state.lights, state.lights, () => false);
   assert.deepEqual(nada, state.lights);
+});
+t("lo editado en una luz que desaparece vuelve con ella", () => {
+  const draft = edit(edit(state.lights, RAM1, { color: "#ff0000" }), JRGB1, { brightness: 10 });
+  const gone = state.lights.filter((l) => l.kind === "ram");
+  const away = awayEdits(draft, state.lights, gone);
+  assert.deepEqual(away.map((e) => e.id), [JRGB1]);
+  const without = mergeStates(draft, state.lights, gone);
+  // Sigue sin estar: no se pierde.
+  assert.deepEqual(awayEdits(without, gone, gone, undefined, away), away);
+  const back = mergeStates(without, gone, state.lights, undefined, away);
+  assert.deepEqual(changes(back, state.lights).map((c) => c.id), [JRGB1, RAM1]);
+  assert.equal(light(JRGB1, back).look.brightness, 10);
+  assert.deepEqual(awayEdits(without, gone, state.lights, undefined, away), [], "ya está en el borrador");
+});
+t("lo mandado en una luz que desaparece solo se guarda si no se ha hecho", () => {
+  const draft = edit(state.lights, JRGB1, { brightness: 10 });
+  const gone = state.lights.filter((l) => l.kind === "ram");
+  assert.deepEqual(awayEdits(draft, state.lights, gone, (l) => l.kind === "ram"), []);
+  assert.equal(awayEdits(draft, state.lights, gone, (l) => l.id === JRGB1).length, 1);
+});
+t("canShow: apagada o con un efecto suyo", () => {
+  const { look } = light(JRGB1);
+  assert.ok(canShow(light(JRGB1), look));
+  assert.ok(canShow(light(JRGB1), { ...look, effect: OFF }));
+  assert.ok(!canShow(light(JRGB1), { ...look, effect: "fx-30" }));
 });
 t("mergeStates: lo que no cambia conserva su objeto, para no repintarlo", () => {
   const next: Light[] = JSON.parse(JSON.stringify(edit(state.lights, VENT, { brightness: 90 })));

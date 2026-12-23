@@ -15,7 +15,7 @@ const effectOf = (effects: Effect[], id: string) => effects.find((e) => e.id ===
 const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
 /** El mismo tono a plena intensidad; el negro pasa a blanco. */
-function vivid(color: string): string {
+export function vivid(color: string): string {
   const rgb = channels(color);
   const max = Math.max(...rgb);
   if (max === 0) return "#ffffff";
@@ -29,6 +29,10 @@ const snap = (value: number, step: number) =>
 
 /** Lo más alto que admite un ajuste que va de `step` en `step`. */
 export const maxOf = (step: number) => Math.floor(100 / step) * step;
+
+/** ¿Se le puede pedir ese aspecto? Un efecto de otro programa solo está entre los de la luz mientras lo
+ *  lleva puesto. */
+export const canShow = (l: Light, { effect }: Look) => effect === OFF || effectOf(l.effects, effect) !== undefined;
 
 /** Aspecto que quedaría al cambiar `patch` en esta luz. Lo que el efecto no admite se queda como
  *  estaba, para recuperarlo al volver a uno que sí. */
@@ -111,7 +115,7 @@ export function edits(draft: Light[], original: Light[]): Edit[] {
   });
 }
 
-/** `lights` con esas ediciones puestas; las de luces que ya no están se pierden. */
+/** `lights` con esas ediciones puestas; las de luces que no están no cuentan. */
 export function withEdits(lights: Light[], list: Edit[]): Light[] {
   if (list.length === 0) return lights;
   return lights.map((l) => {
@@ -132,15 +136,32 @@ export function reuse(prev: Light[], next: Light[]): Light[] {
 }
 
 /** Incorpora lo que ha devuelto el motor sin perder lo que se está editando, salvo en las luces
- *  en las que `keep` diga que no. */
+ *  en las que `keep` diga que no. `away`: lo editado en luces que no estaban, que vuelve con ellas. */
 export function mergeStates(
   draft: Light[],
   original: Light[],
   next: Light[],
   keep: (l: Light) => boolean = () => true,
+  away: Edit[] = [],
 ): Light[] {
   const kept = new Set(next.filter(keep).map((l) => l.id));
-  return reuse(draft, withEdits(next, edits(draft, original).filter((e) => kept.has(e.id))));
+  return reuse(draft, withEdits(next, [...edits(draft, original).filter((e) => kept.has(e.id)), ...away]));
+}
+
+/** Las ediciones de luces que no están en `lights`. */
+export const absent = (list: Edit[], lights: Light[]) => list.filter((e) => !lights.some((l) => l.id === e.id));
+
+/** Lo que hay que guardar aparte para `mergeStates`: lo editado en las luces que ya no están, porque
+ *  un aparato puede dejar de responder un momento. `before`: lo que ya se guardaba. */
+export function awayEdits(
+  draft: Light[],
+  original: Light[],
+  next: Light[],
+  keep: (l: Light) => boolean = () => true,
+  before: Edit[] = [],
+): Edit[] {
+  const kept = new Set(original.filter(keep).map((l) => l.id));
+  return absent([...before, ...edits(draft, original).filter((e) => kept.has(e.id))], next);
 }
 
 /* ------------------------------------------------------------ Color de la tarjeta */

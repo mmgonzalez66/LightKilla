@@ -1,5 +1,5 @@
 /** Lo que se dice y lo que queda en el borrador cuando el motor responde a una orden. */
-import { changes, isOff, sameLook, withLook } from "./lights.ts";
+import { canShow, changes, isOff, sameLook, withLook } from "./lights.ts";
 import type { ApplyResult, Change, DeviceError, Light, State } from "./types.ts";
 
 /** «Aplicar cambios», «Apagar todo», «Encender todo» y el «Deshacer» de estas dos. */
@@ -58,6 +58,14 @@ export function withLooks(lights: Light[], list: Change[]): Light[] {
   });
 }
 
+/** Lo que hay que mandar para volver a `before`. `stuck`: los nombres de las que no pueden, por tener un
+ *  efecto de otro programa. Mandarlo haría que se rechazara el aparato entero. */
+export function wayBack(before: Light[], lights: Light[]): { sent: Change[]; stuck: string[] } {
+  const all = changes(withLooks(lights, before), lights);
+  const stuck = lights.filter((l) => all.some((c) => c.id === l.id && !canShow(l, c.look)));
+  return { sent: all.filter((c) => !stuck.some((l) => l.id === c.id)), stuck: stuck.map((l) => l.name) };
+}
+
 /** Qué luces conservan lo que se estaba editando: las que no se han mandado y, solo al aplicar,
  *  las de los aparatos que han fallado, para reintentarlo. Las demás órdenes son inmediatas: si
  *  algo falla, su tarjeta enseña cómo está de verdad y se reintenta volviendo a pulsar. */
@@ -65,6 +73,13 @@ export function survives(kind: Order, sent: Change[], errors: DeviceError[]): (l
   const ids = new Set(sent.map((c) => c.id));
   const failed = new Set(errors.map((e) => e.device));
   return (l) => !ids.has(l.id) || (kind === "apply" && failed.has(l.device));
+}
+
+/** Por qué esas luces no pueden volver; `null` si no hay ninguna. */
+export function stuckText(names: string[]): string | null {
+  if (names.length === 0) return null;
+  const [can, was, had] = names.length === 1 ? ["puede", "estaba", "tenía"] : ["pueden", "estaban", "tenían"];
+  return `${listed(names)} no ${can} volver a como ${was}: ${had} un efecto que LightKilla no sabe poner`;
 }
 
 export interface Outcome {
@@ -75,8 +90,10 @@ export interface Outcome {
 }
 
 /** Aviso de una orden. Solo dice «todo» si se sabe que es todo. `before`: las luces antes de la
- *  orden; `draft`: el borrador que ha quedado. */
-export function outcome(kind: Order, sent: Change[], before: Light[], { state, errors }: ApplyResult, draft: Light[]): Outcome {
+ *  orden; `draft`: el borrador que ha quedado; `stuck`: las que no podían volver (`wayBack`). */
+export function outcome(
+  kind: Order, sent: Change[], before: Light[], { state, errors }: ApplyResult, draft: Light[], stuck: string[] = [],
+): Outcome {
   const failed = new Set(errors.map((e) => e.device));
   const touched = before.filter((l) => sent.some((c) => c.id === l.id));
   const partial = failed.has(UNKNOWN) || touched.some((l) => failed.has(l.device));
@@ -84,8 +101,9 @@ export function outcome(kind: Order, sent: Change[], before: Light[], { state, e
 
   if (kind === "apply") return { text: partial ? null : "Guardado en los componentes", undo: false };
   if (kind === "back") {
-    if (!partial) return { text: "Las luces vuelven a estar como antes", undo: false };
-    return { text: others ? "Las demás luces vuelven a estar como antes" : NOT_BACK, undo: true };
+    const rest = partial || stuck.length > 0;
+    const head = others ? `Las ${rest ? "demás " : ""}luces vuelven a estar como antes` : NOT_BACK;
+    return { text: [head, stuckText(stuck)].filter((s) => s !== null).join(". "), undo: partial };
   }
 
   const undo = state.lights.some((l) => {
