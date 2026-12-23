@@ -45,7 +45,13 @@ fn main() {
     if let Some(error) = scan.failure {
         println!("No se han podido buscar los aparatos USB. {error}");
     }
-    println!("RAM en placa AMD: {}", amd_smbus_present());
+    for text in &scan.unsupported {
+        println!("{text}");
+    }
+    println!(
+        "Placa AMD (los módulos de RAM solo los busca la app instalada, con PawnIO): {}",
+        amd_smbus_present()
+    );
     println!(
         "Juego con antitrampas abierto: {}",
         running_game().unwrap_or("ninguno")

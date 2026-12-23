@@ -8,7 +8,7 @@ LightKilla es una aplicación para Windows 11 que cambia las luces (RGB) de lo q
 ventiladores y las tiras conectados a ella, y la memoria RAM. El resultado se guarda **en la memoria de cada componente**,
 para que siga igual con la app cerrada y al encender el PC. Mira [qué está probado y qué no](#qué-está-probado-y-qué-no).
 
-- Encuentra sola los componentes compatibles.
+- Busca sola los [componentes compatibles](#componentes-compatibles), que de momento son pocos, y dice qué ha visto si no lo son.
 - Cada luz tiene su efecto, color, brillo y velocidad, según lo que admita. También puedes apagarlas todas de una vez.
 - Windows pide permiso al instalarla. Después, ni para cambiar luces ni para actualizarse.
 - Se actualiza sola, aunque no la abras. Si no lo quieres, puedes desactivarlo.
@@ -25,13 +25,19 @@ para que siga igual con la app cerrada y al encender el PC. Mira [qué está pro
 
 | Componente | Cuáles |
 |---|---|
-| Placa base | MSI con Mystic Light por USB (`0DB0:0076`, 185 bytes) y modelo `7D03` o posterior: conectores JRGB y JARGB |
-| Memoria RAM | DDR5 con controlador ENE `AUDA0-E6K5-0101`, en placas AMD |
+| Placa base | MSI con Mystic Light por USB (`0DB0:0076`, 185 bytes) y modelo `7D03` o posterior: conectores JRGB1, JRGB2, JARGB 1 y JARGB 2 |
+| Memoria RAM | Con controlador ENE `AUDA0-E6K5-0101`, en placas AMD. Solo se ha probado con DDR5 |
 
 Los ventiladores, las tiras y las luces de la torre se cambian desde el conector de la placa en el que están enchufados. A
 cada conector le puedes poner el nombre que quieras.
 
-**¿No sabes si el tuyo vale?** Abre LightKilla: solo enseña lo que reconoce, y no cambia ninguna luz hasta que tú lo pides.
+Esos cuatro conectores son los de los modelos `7E12`, `7E16`, `7E24`, `7E26`, `7E27` y `7E30`. En otro admitido puede faltar
+alguno en la lista o salir uno que la placa no tenga: LightKilla lo avisa en **Ajustes › Luces**. El modelo de la tuya sale en la
+aplicación **Información del sistema** de Windows, junto al producto de la placa base: `MS-7E27`, por ejemplo.
+
+**¿No sabes si el tuyo vale?** Abre LightKilla: busca sola en cualquier PC con Windows 11 y no cambia ninguna luz hasta que tú
+lo pides. Si la placa o la RAM no son compatibles, lo dice. En placas AMD, para saber si la RAM lo es hace falta
+[PawnIO](#para-las-luces-de-la-ram-pawnio).
 
 **¿Por qué no hay más?** Escribir a ciegas en la memoria de un aparato puede estropearlo, así que solo entran familias que se
 puedan probar con el aparato delante. Tampoco entra un componente que no sepa guardar su configuración.
@@ -53,7 +59,7 @@ Falta por probar:
 
 - Que las luces que pone LightKilla sigan igual tras apagar el PC del todo. Con las luces apagadas sí se comprobó, el 21 de
   diciembre de 2026, antes de la primera versión.
-- Que se actualice sola en un PC de verdad. En una máquina de GitHub, el instalador ya se prueba con cada cambio.
+- Que se actualice sola en un PC de verdad. En una máquina de GitHub, la 0.2.0 se puso sola la 0.2.1.
 - Cualquier otro modelo de la tabla de compatibles.
 
 El resto se ha probado con aparatos simulados.
@@ -123,7 +129,7 @@ La 0.1.0 no sabe actualizarse, así que la 0.2.0 se instala a mano **una sola ve
 
 Windows no deja que un programa normal hable con la memoria RAM. Hace falta **PawnIO**, un controlador (un programa que da
 acceso a una pieza del PC) que se instala aparte desde [pawnio.eu](https://pawnio.eu). Si falta, LightKilla te lo dice y te
-lleva a su página. Las luces de la placa funcionan sin él.
+lleva a su página. Las luces de la placa funcionan sin él, y si tu RAM no tiene luces no lo instales: no cambiaría nada.
 
 ## Usar
 
@@ -131,46 +137,55 @@ lleva a su página. Las luces de la placa funcionan sin él.
 2. Cambia el efecto, el color, el brillo o la velocidad en el panel.
 3. Pulsa **Aplicar cambios**. Hasta entonces no se cambia nada en el componente.
 
-**Apagar todo** actúa al momento, sin pulsar Aplicar. Cuando están todas apagadas, ese mismo botón pasa a ser **Encender
-todo**: las enciende todas, salvo las ocultas, cada una con su último efecto y color. Pasa el ratón por un icono y verás qué
-hace.
+**Apagar todo** actúa al momento, sin pulsar Aplicar. Cuando todas las luces que ves están apagadas, ese mismo botón pasa a ser
+**Encender todo**: enciende cada una con su último efecto y color. Las ocultas no cuentan ni se encienden. Con **Deshacer**, en
+el aviso que sale después, vuelven las luces y también los cambios que tuvieras sin aplicar. Pasa el ratón por un icono y verás
+qué hace.
 
 - **RAM:** se lee sola al abrir la app, y mientras tanto puedes cambiar las demás luces. Si después usas otro programa de
   luces, pulsa la tecla F5 o la flecha en círculo (**Volver a leer los componentes**).
-- **Juegos:** con VALORANT, League of Legends, CS2 o FACEIT abiertos no se toca la RAM, ni para leerla, para no molestar a sus
-  antitrampas.
+- **Juegos:** con VALORANT, League of Legends, Teamfight Tactics, 2XKO, CS2 o FACEIT abiertos no se toca la RAM, ni para
+  leerla, para no molestar a sus antitrampas.
 - **Conectores vacíos:** la placa no sabe si hay algo enchufado en cada conector. Los que no uses se pueden ocultar, y
   recuperar en **Ajustes › Luces**.
 - **Tiras direccionables (JARGB):** pon en **Número de LED** los que tenga la tira.
-- **Otros programas de luces:** ciérralos antes. Si los dos cambian la misma luz, gana el último.
+- **Nombres:** escribe el que quieras en **Nombre** y se guarda solo. Con Esc vuelve el que había, y si lo dejas vacío, el de
+  serie.
+- **Otros programas de luces:** ciérralos antes. Si los dos cambian la misma luz, gana el último. Si uno se ha quedado con el
+  control de la placa, sus luces salen como **Controlada por otro programa**: cámbialas o pulsa **Apagar todo** y LightKilla lo
+  recupera. Las que no cambies pueden quedarse apagadas o seguir saliendo así. Y si con uno has apagado todas las luces, puede
+  que no lo haya guardado y vuelvan al encender el PC: para guardarlo, pulsa **Encender todo** y después **Apagar todo**.
 
 ### Si algo falla
 
 | Qué pasa | Qué hacer |
 |---|---|
-| No aparece un componente | Mira si está en la [tabla de compatibles](#componentes-compatibles). Si está, cierra otros programas de luces y pulsa F5 |
+| No aparece un componente | Mira en **Ajustes › Luces** si dice por qué, y si está en la [tabla de compatibles](#componentes-compatibles). Si está, cierra otros programas de luces y pulsa F5 |
 | «El aparato no responde» | Cierra otros programas de luces y vuelve a intentarlo. Si sigue igual, reinicia el PC |
 | Una luz dice «Sin guardar» | El último cambio falló y no se sabe si se ha guardado. Elígela y pulsa **Volver a aplicar** |
 | La tarjeta de la RAM dice «Falta PawnIO» | [Instálalo](#para-las-luces-de-la-ram-pawnio) y vuelve a la ventana: lo comprueba sola |
-| La tarjeta de la RAM dice «Sin leer» | No se ha podido leer, por ejemplo porque hay un juego abierto. Elígela y pulsa **Buscar luces**: si falla, te dirá por qué |
+| La tarjeta de la RAM dice «Sin leer» | No se ha podido leer, por ejemplo porque hay un juego abierto. Ciérralo y vuelve a la ventana: se lee sola. Si sigue igual, elígela y pulsa **Buscar luces**: si falla, te dirá por qué |
+| «No se han podido guardar los ajustes» | El aviso dice qué archivo es. En el Explorador, botón derecho sobre él › **Propiedades**, y quita **Solo lectura**. Mientras no se pueda guardar, las luces de la RAM no se cambian |
 | «Falta un servicio de LightKilla» o «está desactivado» | Instala encima la [última versión](https://github.com/mmgonzalez66/LightKilla/releases/latest). Si pregunta, elige **Añadir o reinstalar componentes** o **No desinstalar**, la que salga |
-| No se actualiza | El motivo sale en **Ajustes › Actualizaciones**. Pulsa **Buscar actualizaciones** y, si no se arregla, instala encima la última versión, como en la fila anterior |
+| No se actualiza | El motivo sale en **Ajustes › Actualizaciones**. Pulsa **Buscar actualizaciones**, que también la instala si las automáticas están encendidas, o **Instalar ahora**. Si no se arregla, instala encima la última versión, como en la fila anterior. Si sales a internet por un proxy puesto solo en tu usuario, LightKilla puede no verlo: instala tú cada versión |
 | El instalador dice que LightKilla «se está actualizando sola» | No ha instalado nada. Espera unos minutos y vuelve a abrirlo |
 | No se desinstala porque «todavía está trabajando» | Puede que se esté actualizando. Espera unos minutos y vuelve a intentarlo. Si sigue igual, reinicia antes el PC. Hasta que se desinstale no puede cambiar las luces de la RAM ni actualizarse sola: si prefieres quedártela, vuelve a instalarla |
 
 ## Actualizaciones
 
-LightKilla busca versiones nuevas cada seis horas y las instala en segundo plano. No hace falta abrirla ni dar permiso. Si el
-PC estaba apagado a esa hora, lo hace poco después de encenderlo.
+LightKilla mira si hay una versión nueva cada cinco minutos, al conectarse a internet y al abrirla, y la instala en segundo
+plano. Con el PC encendido suele llegar pocos minutos después de publicarse. No hace falta abrirla ni dar permiso.
 
-- Si la tienes abierta, se reinicia sola cuando es la ventana que estás usando y no hay cambios sin aplicar ni nada a medias.
+- Si la tienes abierta, se reinicia sola cuando es la ventana que estás usando, llevas tres segundos sin tocar nada y no hay
+  cambios sin aplicar, nada a medias ni avisos sin cerrar. Si tocas algo mientras avisa, espera otra vez.
 - Al abrirla después te enseña una vez las **Novedades**. El historial está siempre en **Ajustes › Acerca de**.
-- Si una actualización falla, sigue la versión que tenías y se vuelve a intentar; tras tres fallos, una vez por semana. Al
-  abrir LightKilla, un aviso arriba te lleva al motivo y a **Instalar ahora**, que lo intenta siempre. En algún caso raro,
+- Si una actualización falla, sigue la versión que tenías y se vuelve a intentar: primero al cuarto de hora, después cada vez
+  más espaciado y, pasados unos días, una vez por semana. En LightKilla, un aviso arriba te lleva al motivo y a **Instalar ahora**, que lo intenta siempre. En algún caso raro,
   como un corte de luz o apagar el PC justo al copiarla, puede que tengas que reinstalar LightKilla.
 
 **Para apagarlas**, quita **Actualizar automáticamente** en **Ajustes › Actualizaciones**. LightKilla seguirá mirando si hay
-una versión nueva, pero solo te avisará: se instala cuando tú pulses **Instalar ahora**.
+una versión nueva, pero solo te avisará: se instala cuando tú pulses **Instalar ahora**. Con las automáticas encendidas,
+**Buscar actualizaciones** instala lo que encuentre, también si hace poco falló; con ellas apagadas, solo te lo dice.
 
 ## Qué deja en tu PC
 
@@ -180,8 +195,8 @@ Para no pedírtelos cada vez, el instalador deja preparadas tres cosas:
 | Qué | Para qué sirve | Cuándo se abre |
 |---|---|---|
 | Servicio «LightKilla: luces de la RAM» | Lee y cambia las luces de la RAM | Cuando LightKilla las lee o las cambia |
-| Servicio «LightKilla: actualizaciones» | Busca e instala las versiones nuevas | Cuando lo llama la tarea, la primera vez que abres la app y cuando lo pides en **Ajustes › Actualizaciones** |
-| Tarea «LightKilla - actualizaciones» | Llama al servicio anterior | Cada seis horas y al reiniciar Windows, si hay internet. Al encenderlo, solo si has desactivado su Inicio rápido o si estaba apagado a una de esas horas |
+| Servicio «LightKilla: actualizaciones» | Busca e instala las versiones nuevas | Cuando lo llama la tarea, cada vez que abres la app y cuando lo pides en **Ajustes › Actualizaciones** |
+| Tarea «LightKilla - actualizaciones» | Llama al servicio anterior | Cada cinco minutos, al conectarse a una red y al reiniciar Windows, si hay internet. Si no hay nada nuevo, dura menos de un segundo |
 
 Un servicio es un programa que abre el propio Windows, sin ventana. Una tarea programada es un aviso para que Windows haga
 algo a su hora. Estos servicios **no se quedan funcionando**: hacen lo que se les pide y se cierran.
@@ -194,9 +209,8 @@ Puedes verlos en las aplicaciones **Servicios** y **Programador de tareas** de W
 LightKilla no tiene telemetría propia: no envía ningún dato de tu PC ni de cómo la usas. Su servicio de actualizaciones solo
 se conecta a GitHub, que es donde se publica:
 
-- **Para mirar si hay una versión nueva:** cada seis horas (si el PC estaba apagado, poco después de encenderlo), al
-  reiniciar Windows, la primera vez que abres la app y cuando pulsas **Buscar actualizaciones**. Si has desactivado el Inicio
-  rápido de Windows, también cada vez que enciendes el PC.
+- **Para mirar si hay una versión nueva:** cada cinco minutos con el PC encendido, al conectarse a una red, al reiniciar
+  Windows, al abrir la app y cuando pulsas **Buscar actualizaciones**. Normalmente es una sola pregunta de unos 10 KB.
 - **Para descargarla:** solo si hay una y se va a instalar.
 
 GitHub ve lo que en cualquier descarga: tu dirección de internet (IP) y qué versión de LightKilla pregunta.
@@ -253,7 +267,8 @@ Con `tauri dev` no funcionan la RAM ni las actualizaciones, porque dependen de l
 probarlas, [créalo](#crear-el-instalador) e instala LightKilla. Y desinstálala antes de volver a `tauri dev`: usaría esos
 servicios sin ver el resultado, así que cambiaría la RAM de verdad y dejaría la luz «Sin guardar».
 
-Para ver qué se detecta en un PC, sin cambiar nada: `cargo run -p lightkilla-core --example detectar`.
+Para ver qué se detecta en un PC, sin cambiar nada: `cargo run -p lightkilla-core --example detectar`. De la RAM solo dice si
+la placa es AMD: los módulos los busca la app instalada, con PawnIO.
 
 Comprobaciones antes de un commit. GitHub las repite con cada cambio (`.github/workflows/ci.yml`):
 
@@ -292,11 +307,12 @@ demás que va dentro, como NSIS o los iconos, se apunta a mano en `THIRD-PARTY.m
 ### Publicar una versión
 
 Se publica subiendo una etiqueta de Git, y GitHub hace el resto (`.github/workflows/release.yml`): pasa todas las pruebas;
-crea el instalador; lo instala, lo actualiza y lo desinstala en una máquina suya; lo firma y lo publica. Si algo de eso falla,
-no se publica nada. Los PC con LightKilla encuentran la versión nueva solos, en las horas siguientes.
+crea el instalador; lo instala, lo actualiza y lo desinstala en una máquina suya; en otra, lo pone encima de la última versión
+publicada, como en los PC que ya tienen LightKilla; lo firma y lo publica. Si algo de eso falla, no se publica nada. Los PC con
+LightKilla encuentran la versión nueva solos, en unos minutos.
 
-Después de publicar, GitHub instala la versión anterior y comprueba que se actualiza sola a la nueva. Si ese último trabajo
-sale en rojo, la nueva ya está publicada, pero no llega sola a quien tiene la anterior: hay que arreglarlo con otra versión y,
+Después de publicar, GitHub instala la versión anterior y comprueba que descarga e instala sola la nueva. Si ese último trabajo
+sale en rojo, la nueva ya está publicada, pero puede que no llegue sola a quien tiene la anterior: hay que arreglarlo con otra versión y,
 mientras tanto, reinstalar a mano. Con la primera no hay nada que probar, porque no hay anterior.
 
 **Una sola vez, en GitHub.** El repositorio tiene que ser público, para que las apps puedan descargar. El de
@@ -334,7 +350,7 @@ sitio seguro: si se pierde, ninguna podrá volver a actualizarse sola.
    pulsa **Approve and deploy**. Tienes cinco días. Pasado ese plazo, empieza de nuevo con **Re-run all jobs**, que se puede
    usar hasta 30 días después de la primera ejecución.
 
-Las versiones de Rust y de pnpm con las que se publica están al principio de `.github/workflows/ci.yml`.
+Las versiones de Rust, de Node y de pnpm con las que se publica están al principio de `.github/workflows/ci.yml`.
 
 ### Añadir una familia de aparatos USB
 
